@@ -47,7 +47,7 @@ node -e '
   const p = ".claude-plugin/plugin.json"; const j = JSON.parse(fs.readFileSync(p, "utf8"));
   j.version = next; fs.writeFileSync(p, JSON.stringify(j, null, 2) + "\n");
   const c = fs.readFileSync("CHANGELOG.md", "utf8");
-  fs.writeFileSync("CHANGELOG.md", c.replace(/^## Unreleased\s*$/m, "## Unreleased\n\n## " + next + " (" + date + ")"));
+  fs.writeFileSync("CHANGELOG.md", c.replace(/^## Unreleased[ \t]*$/m, "## Unreleased\n\n## " + next + " (" + date + ")"));
 ' "$NEXT" "$DATE"
 node scripts/check.mjs
 

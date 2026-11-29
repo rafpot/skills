@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **build-tickets**: asks on first run how many builder subagents may run at once (1–5, suggested 5) and saves it as `maxBuilders` in `~/.config/rafpot-skills/settings.json`. `/build-tickets setup` changes it; `/build-tickets builders <n>` overrides it for one run. Existing settings files without it get the question once.
+
 ## 1.0.0 (2026-11-29)
 
 First public release.

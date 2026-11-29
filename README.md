@@ -45,7 +45,7 @@ npx skills add mattpocock/skills
 
 | Skill | What it does | Needs |
 |---|---|---|
-| **`/build-tickets`** | Builds a planned ticket graph with up to 5 parallel builder subagents. Each builds its ticket test-first, reviews its own work with `code-review`, and gets an outside review. You resolve only the decisions that need you. | T3 Code, Claude (builders), the reviewers' providers, Matt's skills, `outside-review` |
+| **`/build-tickets`** | Builds a planned ticket graph with parallel builder subagents (you choose how many, 1–5). Each builds its ticket test-first, reviews its own work with `code-review`, and gets an outside review. You resolve only the decisions that need you. | T3 Code, Claude (builders), the reviewers' providers, Matt's skills, `outside-review` |
 | **`/outside-review`** | Writes a review brief for the work just built in this chat. One or more outside models review it independently, and the skill fixes the findings that matter and asks you about the rest. | T3 Code, Codex and/or Antigravity (or whichever reviewer models you choose), Matt's skills |
 | **`/progress-report`** | The work this conversation is running, as one progress bar (`/progress-report kinds` for the split by kind). It also reads maps made with Matt's `wayfinder` skill, but doesn't need them. | Node. Best in T3 Code (`html_render`); prints a text bar elsewhere |
 
@@ -59,13 +59,13 @@ npx skills add mattpocock/skills
 
 ## Choosing models
 
-The first time you run `/build-tickets` or `/outside-review`, the skill asks which models to use: the **builder** (for build-tickets) and one or more **reviewers**, each with a reasoning level. It only offers models your T3 Code actually has. Your choice is saved in `~/.config/rafpot-skills/settings.json`, and updates never touch that file.
+The first time you run `/build-tickets` or `/outside-review`, the skill asks for its settings: for build-tickets, **how many builders may run at once** (1–5) and the **builder** model; for both, one or more **reviewers**, each with a reasoning level. It only offers models your T3 Code actually has. Your choices are saved in `~/.config/rafpot-skills/settings.json`, and updates never touch that file.
 
 - Change the saved choice with `/outside-review setup` or `/build-tickets setup`.
-- Name models after the command to use them **for one run only**, without saving them:
+- Name settings after the command to use them **for one run only**, without saving them:
   ```
   /outside-review 6.2 sol xhigh, gemini 4 neon high
-  /build-tickets builder opus 5.5 high reviewers 6.2 sol xhigh
+  /build-tickets builders 2 builder opus 5.5 high reviewers 6.2 sol xhigh
   ```
 - If a chosen model isn't available, the skill stops and tells you. It never quietly swaps in another model.
 

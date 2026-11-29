@@ -1,8 +1,8 @@
 ---
 name: build-tickets
-description: Build a planned ticket graph with up to 5 parallel builder subagents. Each builds its ticket test-first, reviews it, and gets an outside-review. Needs T3 Code.
+description: Build a planned ticket graph with parallel builder subagents (you choose how many, 1–5). Each builds its ticket test-first, reviews it, and gets an outside-review. Needs T3 Code.
 disable-model-invocation: true
-argument-hint: "[setup | tickets … | builder <model> <level> | reviewers <model> <level>, …]"
+argument-hint: "[setup | tickets … | builders <n> | builder <model> <level> | reviewers <model> <level>, …]"
 ---
 
 # Build tickets
@@ -15,17 +15,18 @@ This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`), the 
 
 Any mix of these, in any order:
 
-- `setup`: re-open the model picker and save the choice;
+- `setup`: re-open the picker (number of builders, builder model, reviewers) and save the choice;
 - **tickets**: ticket numbers or paths, to build only that subset of the graph;
+- **`builders <n>`**: how many builders may run at once, for this run only, for example `builders 2`;
 - **`builder <model> <level>`**: the builder model for this run only, for example `builder opus 5.5 high`;
 - **`reviewers <model> <level>, …`**: the reviewers for this run only, for example `reviewers 6.2 sol xhigh, gemini 4 neon high`.
 
-Models typed here are never saved. If an argument is ambiguous, ask once before starting.
+Settings typed here are never saved. If an argument is ambiguous, ask once before starting.
 
 ## Defaults and invariants
 
-- **One builder per ticket, at most 5 builders running at once.** More slows the machine down.
-- **Task graph, scheduled autonomously.** Respect `Blocked by` edges and work the unblocked **frontier**. Choose the execution order and batching yourself, without asking the user. Prioritise tickets on the critical path (the ones that unblock the most downstream work), and group low-overlap tickets together when more than 5 are ready.
+- **One builder per ticket, at most `maxBuilders` running at once.** `maxBuilders` is the user's saved setting (1–5) or this run's `builders <n>`; step 1 resolves it. More builders finish sooner but slow the machine down.
+- **Task graph, scheduled autonomously.** Respect `Blocked by` edges and work the unblocked **frontier**. Choose the execution order and batching yourself, without asking the user. Prioritise tickets on the critical path (the ones that unblock the most downstream work), and group low-overlap tickets together when more than `maxBuilders` are ready.
 - **Sparse context pointers.** Pass builders pointers to the spec, ticket, ADRs, research notes and relevant commits rather than duplicating prose.
 - **Recommended orchestrator:** Claude Fable 5.2 at `high`, the author's choice, running this main thread. A skill can't choose its own thread's model, so step 1 checks it.
 
@@ -47,13 +48,13 @@ Do all of this before any builder starts.
    - the `outside-review` folder of the installed `rafpot-skills` plugin.
 
    Record its **absolute** path. If it's missing, stop: "build-tickets needs outside-review from the same package. Install it too."
-3. **Resolve the models.** Follow `SETTINGS.md` from that folder for the `builder` and `reviewers` settings, with this skill's arguments. The result is one builder target and one or more reviewer targets, each checked as available.
+3. **Resolve the settings.** Follow `SETTINGS.md` from that folder for the `maxBuilders`, `builder` and `reviewers` settings, with this skill's arguments. The result is how many builders may run at once, one builder target, and one or more reviewer targets, each checked as available.
 4. **Check Matt's skills.** Your skill list must show `tdd`, `code-review`, `grilling` and `domain-modeling`.
    - Prefer the plugin-namespaced names (`mattpocock-skills:tdd` and so on) when they're listed.
    - Claude Code has a built-in `/code-review` that is a different skill. Use `code-review` only if it is Matt's: its description mentions reviewing along the two axes, Standards and Spec.
    - Record the exact names to call. If any is missing, stop and tell the user to install Matt Pocock's skills (`npx skills add mattpocock/skills`, or his plugin).
 
-**Done when:** the orchestrator check is shown if needed, outside-review's absolute path is known, the builder and reviewer targets are resolved and available, and Matt's skill names are recorded.
+**Done when:** the orchestrator check is shown if needed, outside-review's absolute path is known, `maxBuilders` is set, the builder and reviewer targets are resolved and available, and Matt's skill names are recorded.
 
 ### 2. Map the frontier and pin the branch
 
@@ -62,9 +63,9 @@ Do all of this before any builder starts.
 
 **Done when:** the ticket graph, initial frontier and integration branch are pinned.
 
-### 3. Dispatch frontier builders (at most 5 active)
+### 3. Dispatch frontier builders (at most `maxBuilders` active)
 
-For each unblocked ticket, up to `5 - active_builders`, call `delegate_task` with:
+For each unblocked ticket, up to `maxBuilders - active_builders`, call `delegate_task` with:
 
 - `target`: the resolved builder target;
 - `mode: "async"`, `isolation: "worktree"`, `runtimeMode: "full-access"`;
@@ -113,7 +114,7 @@ As each builder completes:
    - Call the Skill tool twice, first for the recorded `grilling` name, then for `domain-modeling`.
    - Each question names the finding and your recommended direction.
    - Once the user decides, apply the decisions on the integration branch: directly if trivial, or through a focused builder. Do this before unlocking tickets that depend on that decision.
-4. **Advance.** Mark the ticket complete in the tracker or local ticket file, recompute the unblocked frontier, and dispatch new builders straight away, keeping no more than 5 active. End the turn whenever builders are still running.
+4. **Advance.** Mark the ticket complete in the tracker or local ticket file, recompute the unblocked frontier, and dispatch new builders straight away, keeping no more than `maxBuilders` active. End the turn whenever builders are still running.
 
 ### 6. Final verification and summary
 

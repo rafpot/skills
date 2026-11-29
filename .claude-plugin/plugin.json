@@ -1,6 +1,6 @@
 {
   "name": "rafpot-skills",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Agent skills for building ticket graphs with parallel builders, outside reviews by other models, picking between drawn designs, and progress reports. Built on Matt Pocock's skills.",
   "author": {
     "name": "rafpot",
@@ -9,7 +9,13 @@
   "homepage": "https://github.com/rafpot/skills",
   "repository": "https://github.com/rafpot/skills",
   "license": "MIT",
-  "keywords": ["skills", "code-review", "orchestration", "design-review", "t3-code"],
+  "keywords": [
+    "skills",
+    "code-review",
+    "orchestration",
+    "design-review",
+    "t3-code"
+  ],
   "skills": [
     "./skills/outside-review",
     "./skills/build-tickets",

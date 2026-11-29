@@ -1,0 +1,3 @@
+interface:
+  display_name: "Pick Design"
+  short_description: "Let the user pick between drawn design options in a click-through review"

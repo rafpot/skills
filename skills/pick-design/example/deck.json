@@ -1,0 +1,104 @@
+{
+  "title": "Larkspur Bakery site editor · demo",
+  "from": "Pages, Navigation, Business Info and Redirects screens",
+  "questions": [
+    {
+      "id": "q1",
+      "title": "How the Pages list shows its levels",
+      "context": "Larkspur Bakery has 16 pages, some nested two levels deep. The list has to show which page sits under which, what its address is, and whether it is live.",
+      "options": [
+        {
+          "id": "A",
+          "label": "Indented tree with every address shown",
+          "cost": "Everything visible at a glance; long addresses crowd the row on deeper sites.",
+          "image": "shots/q1-a.png",
+          "recommended": true
+        },
+        {
+          "id": "B",
+          "label": "Tree with status dots, address on hover",
+          "cost": "Calmest list; you must hover each page to learn its address.",
+          "image": "shots/q1-b.png"
+        },
+        {
+          "id": "C",
+          "label": "Flat table with Title, Address and State columns",
+          "cost": "Easy to scan and sort; nesting only shows as a muted parent prefix.",
+          "image": "shots/q1-c.png"
+        }
+      ]
+    },
+    {
+      "id": "q2",
+      "title": "How header navigation items are edited",
+      "context": "The header has six items, one with three sub-items, and an 'Order a cake' button. Owners rename items, repoint them to other pages and reorder them.",
+      "options": [
+        {
+          "id": "A",
+          "label": "Expanded cards with inline fields",
+          "cost": "Edit any item in place; the page grows long as items are added.",
+          "image": "shots/q2-a.png"
+        },
+        {
+          "id": "B",
+          "label": "Compact nested list with an edit drawer",
+          "cost": "Whole structure fits on screen; editing takes one extra click per item.",
+          "image": "shots/q2-b.png",
+          "recommended": true
+        }
+      ]
+    },
+    {
+      "id": "q3",
+      "title": "Business info layout and optional sections",
+      "context": "Name, phone, description, email and address are required. Opening hours and social links are optional and many owners never fill them in.",
+      "options": [
+        {
+          "id": "A",
+          "label": "Single column form",
+          "cost": "Simplest to read top to bottom; uses only half the screen width.",
+          "image": "shots/q3-a.png"
+        },
+        {
+          "id": "B",
+          "label": "Two-column form",
+          "cost": "Shorter page; related fields can end up split across columns.",
+          "image": "shots/q3-b.png"
+        },
+        {
+          "id": "C",
+          "label": "Single column with optional sections expanded",
+          "cost": "Optional fields are visible without a click; the page becomes long.",
+          "image": "shots/q3-c.png"
+        },
+        {
+          "id": "D",
+          "label": "Two-column with optional sections expanded",
+          "cost": "Everything on one screen; the busiest layout of the four.",
+          "image": "shots/q3-d.png",
+          "recommended": true
+        }
+      ]
+    },
+    {
+      "id": "q4",
+      "title": "Where adding a new redirect happens",
+      "context": "Redirects send an old address, such as /christmas-cakes, to a page that exists today. Owners add one every few weeks, usually after renaming a page.",
+      "options": [
+        {
+          "id": "A",
+          "label": "Modal dialog over the redirects table",
+          "cost": "Room to explain each field; hides the existing redirects while you type.",
+          "image": "shots/q4-a.png"
+        },
+        {
+          "id": "B",
+          "label": "Inline add row at the top of the table",
+          "cost": "Fast and keeps the list in view; less room for help text.",
+          "image": "shots/q4-b.png",
+          "recommended": true
+        }
+      ]
+    }
+  ]
+}

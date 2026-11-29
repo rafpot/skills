@@ -1,0 +1,12 @@
+# Working on this repo
+
+This repo publishes agent skills. Each skill is a folder under `skills/<name>/` with a `SKILL.md`.
+
+- **This repo is the only copy.** The maintainer's machine uses symlinks into it (`scripts/link.sh`). Never copy a skill out to edit it elsewhere.
+- **Every skill has `agents/openai.yaml`** (Codex metadata). Keep it in step with `SKILL.md`: a skill with `disable-model-invocation: true` has `policy.allow_implicit_invocation: false`, and the other way round.
+- **Adding, renaming or removing a skill** also means updating `.claude-plugin/plugin.json`'s `skills` list, the README and the CHANGELOG. A rename or removal is a breaking change: bump the major version.
+- **Releases** go through `scripts/release.sh`. Plugin installs only update when `version` in `.claude-plugin/plugin.json` changes. Note every change under `## Unreleased` in `CHANGELOG.md` as you make it.
+- **No personal details.** No absolute paths, no names, no private project names, no real client data in examples. `node scripts/check.mjs` enforces this, and CI runs it with `--history`.
+- **Paths inside skills** are relative to the skill's own folder ("beside this SKILL.md"). Don't rely only on `${CLAUDE_SKILL_DIR}`; Codex doesn't expand it.
+- **Calling other skills.** Tell the agent to call the Skill tool with the skill's name, preferring a plugin-namespaced name such as `mattpocock-skills:tdd` when the skill list shows one. A skill with `disable-model-invocation: true` can't be called this way. `build-tickets` reads `outside-review`'s files from disk at an absolute path it resolves first, and that is the only cross-skill file read.
+- **Checks before committing:** `node scripts/check.mjs` and `node skills/pick-design/test.mjs`.

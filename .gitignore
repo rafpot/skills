@@ -1,0 +1,4 @@
+.DS_Store
+/skills/pick-design/app/build/
+*.answers.json
+node_modules/

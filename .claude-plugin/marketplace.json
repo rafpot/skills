@@ -1,0 +1,17 @@
+{
+  "name": "rafpot",
+  "owner": {
+    "name": "rafpot",
+    "url": "https://github.com/rafpot"
+  },
+  "description": "rafpot's agent skills, as an installable plugin.",
+  "plugins": [
+    {
+      "name": "rafpot-skills",
+      "source": "./",
+      "description": "Build ticket graphs with parallel builders, get outside reviews from other models, pick between drawn designs, and show progress.",
+      "category": "engineering",
+      "keywords": ["skills", "code-review", "orchestration", "design-review"]
+    }
+  ]
+}

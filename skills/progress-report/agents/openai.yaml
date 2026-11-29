@@ -1,0 +1,5 @@
+interface:
+  display_name: "Progress Report"
+  short_description: "Show the conversation's work as one progress bar"
+policy:
+  allow_implicit_invocation: false

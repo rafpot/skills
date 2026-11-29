@@ -1,0 +1,5 @@
+interface:
+  display_name: "Build Tickets"
+  short_description: "Build a ticket graph with parallel builders, each reviewed and outside-reviewed"
+policy:
+  allow_implicit_invocation: false

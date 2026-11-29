@@ -1,0 +1,5 @@
+interface:
+  display_name: "Outside Review"
+  short_description: "Have outside models review the work just built, then act on their findings"
+policy:
+  allow_implicit_invocation: false

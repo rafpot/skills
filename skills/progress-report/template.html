@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progress</title>
+<!--
+  The progress-report page. render.mjs fills the one DATA slot below and nothing else.
+  Colours come from the host's theme variables (T3 Code sets them), so the page follows light and dark
+  by itself. The :where(html) block below only supplies fallbacks for hosts that don't set them; its
+  zero specificity means any host value wins.
+  State is drawn by fill (solid, striped, outline, dashed) and kind by colour plus a label,
+  so neither is read from colour alone.
+-->
+<style>
+  :where(html) {
+    --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --background: #ffffff; --foreground: #18181b; --muted-foreground: #71717a; --border: #e4e4e7;
+    --popover: #ffffff; --popover-foreground: #18181b;
+    --chart-1: #2563eb; --chart-2: #16a34a; --chart-3: #d97706; --chart-4: #9333ea; --chart-5: #db2777; --chart-6: #0891b2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :where(html) {
+      --background: #18181b; --foreground: #fafafa; --muted-foreground: #a1a1aa; --border: #3f3f46;
+      --popover: #27272a; --popover-foreground: #fafafa;
+      --chart-1: #60a5fa; --chart-2: #4ade80; --chart-3: #fbbf24; --chart-4: #c084fc; --chart-5: #f472b6; --chart-6: #22d3ee;
+    }
+  }
+  .wrap { font-family: var(--font-sans); color: var(--foreground); font-size: 13px; line-height: 18px; }
+  .hero { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .hero b { font-size: 34px; line-height: 38px; font-weight: 600; letter-spacing: -0.02em; }
+  .hero span { color: var(--muted-foreground); }
+  .bar { display: flex; gap: 2px; height: 14px; margin: 12px 0 10px; }
+  .bar i { display: block; border-radius: 4px; min-width: 6px; box-sizing: border-box; }
+  .s-done { background: var(--foreground); }
+  .s-building { background: repeating-linear-gradient(135deg, var(--foreground) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1.5px var(--foreground); }
+  .s-waiting { box-shadow: inset 0 0 0 1.5px var(--foreground); }
+  .s-not-started { border: 1.5px dashed color-mix(in srgb, var(--foreground) 40%, transparent); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted-foreground); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .legend i { width: 12px; height: 12px; border-radius: 3px; box-sizing: border-box; display: inline-block; }
+  .legend b { color: var(--foreground); font-weight: 600; }
+  h3 { font-size: 13px; line-height: 18px; font-weight: 600; margin: 28px 0 4px; }
+  .sub { color: var(--muted-foreground); margin: 0 0 12px; }
+  .row { display: grid; grid-template-columns: 118px 1fr; gap: 12px; align-items: start; padding: 9px 0; border-top: 1px solid var(--border); }
+  .row:last-of-type { border-bottom: 1px solid var(--border); }
+  .kind { display: flex; flex-direction: column; }
+  .kind b { font-weight: 600; }
+  .kind span { color: var(--muted-foreground); }
+  .squares { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 1px; }
+  .sq { width: 17px; height: 17px; border-radius: 4px; box-sizing: border-box; cursor: default; outline: none; }
+  .sq.done { background: var(--c); }
+  .sq.building { background: linear-gradient(135deg, var(--c) 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--c); }
+  .sq.waiting { box-shadow: inset 0 0 0 1.5px var(--c); }
+  .sq.not-started { border: 1.5px dashed color-mix(in srgb, var(--foreground) 40%, transparent); }
+  .sq:hover, .sq:focus-visible { box-shadow: 0 0 0 2px var(--background), 0 0 0 3.5px var(--foreground); }
+  .sq.building:hover, .sq.waiting:hover, .sq.building:focus-visible, .sq.waiting:focus-visible { box-shadow: inset 0 0 0 1.5px var(--c), 0 0 0 2px var(--background), 0 0 0 3.5px var(--foreground); }
+  .share { display: flex; gap: 2px; height: 26px; margin: 12px 0 8px; }
+  .share i { display: flex; align-items: center; padding: 0 8px; border-radius: 4px; background: var(--c); min-width: 0; box-sizing: border-box; }
+  .share i em { font-style: normal; font-weight: 600; font-size: 12px; color: var(--background); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tip { position: fixed; pointer-events: none; z-index: 10; max-width: 260px; padding: 6px 9px; border-radius: 6px; background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.18); font-size: 12px; line-height: 16px; display: none; }
+  #tip small { display: block; color: var(--muted-foreground); font-size: 11px; }
+  details { margin-top: 18px; }
+  summary { cursor: pointer; color: var(--muted-foreground); }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 12px; line-height: 17px; }
+  td, th { text-align: left; padding: 4px 8px 4px 0; border-top: 1px solid var(--border); vertical-align: top; font-weight: 400; }
+  th { color: var(--muted-foreground); }
+  td:nth-child(2), td:nth-child(3) { color: var(--muted-foreground); white-space: nowrap; }
+  @media (max-width: 480px) { .row { grid-template-columns: 1fr; gap: 6px; } .kind { flex-direction: row; gap: 8px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero"><b id="heroN"></b><span id="heroT"></span></div>
+  <div class="bar" id="bar" role="img"></div>
+  <div class="legend" id="stateLegend"></div>
+
+  <div id="kinds" hidden>
+    <h3 id="kindsTitle"></h3>
+    <p class="sub" id="kindsSub"></p>
+    <div id="rows"></div>
+    <h3 id="shareTitle"></h3>
+    <div class="share" id="share" role="img"></div>
+    <div class="legend" id="kindLegend"></div>
+    <details>
+      <summary>Show as a list</summary>
+      <table id="tbl"><thead><tr><th id="thName"></th><th>Kind</th><th>State</th></tr></thead><tbody></tbody></table>
+    </details>
+  </div>
+</div>
+<div id="tip"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+const STATES = [
+  { id: 'done',        label: 'Done' },
+  { id: 'building',    label: 'In progress' },
+  { id: 'waiting',     label: 'Waiting for you' },
+  { id: 'not-started', label: 'Not started' },
+];
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const { counts, unit, units } = DATA;
+const total = STATES.reduce((n, s) => n + (counts[s.id] || 0), 0);
+const done = counts.done || 0;
+
+document.getElementById('heroN').textContent = done + ' of ' + total;
+document.getElementById('heroT').textContent = units + ' done · ' + (total ? Math.round(done / total * 100) : 0) + '%';
+
+const bar = document.getElementById('bar'), sl = document.getElementById('stateLegend');
+bar.setAttribute('aria-label', STATES.map(s => s.label + ' ' + (counts[s.id] || 0)).join(', '));
+for (const s of STATES) {
+  const n = counts[s.id] || 0; if (!n) continue;
+  const seg = el('i', 's-' + s.id); seg.style.flex = n + ' 1 0'; bar.append(seg);
+  const item = el('span'); item.append(el('i', 's-' + s.id), el('b', null, n), document.createTextNode(s.label)); sl.append(item);
+}
+
+if (DATA.kinds && DATA.tickets && DATA.tickets.length) {
+  const T = DATA.tickets;
+  const stateLabel = (id) => STATES.find(s => s.id === id).label;
+  const order = STATES.map(s => s.id);
+  const kindNames = [...new Set(T.map(t => t.kind))];
+  document.getElementById('kinds').hidden = false;
+  document.getElementById('kindsTitle').textContent = 'Every ' + unit + ', by kind';
+  document.getElementById('kindsSub').textContent = 'One square is one ' + unit + '. Hover a square for its name.';
+  document.getElementById('shareTitle').textContent = 'Share of all ' + units;
+  document.getElementById('thName').textContent = cap(unit);
+
+  const tip = document.getElementById('tip');
+  const showTip = (e, t) => {
+    tip.replaceChildren(document.createTextNode(t.name), el('small', null, t.kind + ' · ' + stateLabel(t.state)));
+    tip.style.display = 'block';
+    const r = e.currentTarget.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = r.left + r.width / 2 - w / 2; x = Math.max(6, Math.min(x, window.innerWidth - w - 6));
+    let y = r.top - h - 8; if (y < 4) y = r.bottom + 8;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  };
+  const hideTip = () => { tip.style.display = 'none'; };
+
+  const rows = document.getElementById('rows'), share = document.getElementById('share'), kl = document.getElementById('kindLegend');
+  const tb = document.querySelector('#tbl tbody');
+  share.setAttribute('aria-label', kindNames.map(k => k + ' ' + T.filter(t => t.kind === k).length).join(', '));
+  kindNames.forEach((k, i) => {
+    const c = 'var(--chart-' + (i + 1) + ')';
+    const list = T.filter(t => t.kind === k).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+    const d = list.filter(t => t.state === 'done').length;
+    const row = el('div', 'row'); const kind = el('div', 'kind');
+    kind.append(el('b', null, k), el('span', null, d + ' of ' + list.length + ' done'));
+    const sq = el('div', 'squares');
+    for (const t of list) {
+      const s = el('div', 'sq ' + t.state); s.style.setProperty('--c', c); s.tabIndex = 0;
+      s.setAttribute('aria-label', t.name + ', ' + k + ', ' + stateLabel(t.state));
+      s.addEventListener('mouseenter', e => showTip(e, t)); s.addEventListener('mouseleave', hideTip);
+      s.addEventListener('focus', e => showTip(e, t)); s.addEventListener('blur', hideTip);
+      sq.append(s);
+      const tr = el('tr'); tr.append(el('td', null, t.name), el('td', null, k), el('td', null, stateLabel(t.state))); tb.append(tr);
+    }
+    row.append(kind, sq); rows.append(row);
+
+    const seg = el('i'); seg.style.flex = list.length + ' 1 0'; seg.style.setProperty('--c', c);
+    seg.append(el('em', null, list.length)); share.append(seg);
+    const item = el('span'); const sw = el('i'); sw.style.background = c;
+    item.append(sw, el('b', null, k), document.createTextNode(list.length + ' · ' + Math.round(list.length / T.length * 100) + '%')); kl.append(item);
+  });
+}
+</script>
+</body>
+</html>

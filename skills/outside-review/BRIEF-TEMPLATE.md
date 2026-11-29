@@ -1,0 +1,96 @@
+# Review brief: <work> (#N)
+
+Written <date> for <N> independent reviewing model(s) (<model names>), each working alone. Find real problems in this batch, ranked P1 or P2
+and optionally P3, and reply with your own Markdown file in the format at the end.
+
+## 1. Context in brief
+
+<Two lines: what the app is, what this batch does.>
+
+**Who uses it:** <the product's real users and how many they are, e.g. an invite-only group of at most 500 friends>
+
+- **Spec / plan / ticket:** <paths and sections; `gh issue view N --comments`>
+- **Reference behaviour:** <legacy files or prior implementation, if any>
+- **Conventions:** `AGENTS.md`, `CONTEXT.md`, ADRs <numbers>
+- **Worktree:** <absolute path>, branch <branch>
+
+**Standing decisions:** <project-wide facts a reviewer must not flag, e.g. development-only data.>
+
+**Decided in this batch** (a finding only if it breaks the spec or ticket):
+
+- <each decision, retirement, deferral, open question already with the user>
+
+## 2. What to review
+
+```sh
+git -C "<worktree>" log <base>..HEAD --oneline
+git -C "<worktree>" diff <base>...HEAD -- . <exclusions for generated files and lockfiles>
+```
+
+| Commit | What |
+| --- | --- |
+| `<sha>` | <summary> |
+
+**Checks at HEAD:** <each check and its result/count>
+
+<Any manual or deployed checks done, and what they showed.>
+
+## 3. Where to look hardest
+
+1. <guarantee, race, limit or edge case, with the files involved>
+
+## 4. Ground rules
+
+- **Read-only.** Don't edit, commit, push or comment on GitHub. Don't run deploys or anything that
+  calls a live external service.
+- You may run <the repo's check, test, build and lint commands>, `git` and `gh issue view`.
+- Cite file and line for every code finding, and quote the plan, spec, ticket or reference file for
+  every behaviour finding.
+
+## 5. Severity
+
+Rank by what happens in practice, for the users named in section 1.
+
+- **P1:** material. One of these holds: a real user would plausibly hit it in normal use, such as
+  wrong behaviour, a broken guarantee from the spec or ticket, or behaviour changed from the
+  reference without a decision; it loses or corrupts data; it lets someone do or see what they
+  shouldn't. Give the steps a real user would take to meet it. Must be fixed before the next batch.
+- **P2:** a real defect with limited reach, a documented standard broken, a missing test for a
+  guarantee, or misleading docs. Should be fixed soon.
+- **P3 (optional):** one line each. A theoretical race, an input nobody produces, polish on a path
+  that already fails safely, clarity, naming, small simplifications.
+
+A short list of material findings is the best result, and "nothing material" is a complete review.
+
+## 6. Reply format
+
+Write your findings to the path named in your task (one file per reviewer; don't read any other reviewer's file):
+
+```md
+# Review findings: <work> (#N)
+
+Reviewer: <model>, <date>. Reviewed: <base>...<HEAD sha>.
+
+## Summary
+<3–5 sentences: verdict, count per severity, the most important issue.>
+
+## P1
+### P1-1 <short title>
+- **Where:** <file:line, commit, or doc section>
+- **What's wrong:** <the defect, concretely>
+- **Scenario:** <inputs/state → wrong outcome>
+- **Evidence:** <what you ran or read; quote it>
+- **Suggested fix:** <smallest fix>
+
+## P2
+### P2-1 …
+
+## P3 (optional)
+- <one line each>
+
+## Checked and fine
+- <areas examined and found sound>
+
+## Questions for the authors
+- <anything you couldn't decide without more context>
+```

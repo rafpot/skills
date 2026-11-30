@@ -1,6 +1,21 @@
 # rafpot skills
 
-Seven agent skills I use every day: planning big work with a wayfinder map, building a planned ticket graph with parallel builders, getting outside reviews from other models, designing in Paper, and seeing progress at a glance, with one place to choose which model does each job. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most of them are designed for [T3 Code](https://github.com/pingdotgg/t3code), which can run Claude, Codex and Gemini agents side by side.
+Seven agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, design in Paper, and show progress at a glance, and one place sets which model does each job. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
+
+[![Watch the 2-minute tour](docs/tour-thumbnail.png)](https://player.mediadelivery.net/play/826626/ecdbab97-d89a-428a-95d7-8e3bed6b0322)
+
+## Which skill do I use?
+
+| I want to… | Use | Start it with |
+|---|---|---|
+| Plan something big and still foggy (a brand, a website, a product's direction) | **navigator** | `/navigator <your idea>` or `/navigator <map link>` |
+| Turn a feature idea into a spec and tickets | Matt's **grill-with-docs** → **to-spec** → **to-tickets** | `/grill-with-docs` |
+| Build a spec's tickets | **build-tickets** | `/build-tickets` |
+| Switch a build that's already under way to build-tickets | **build-tickets** | see [Switching mid-build](#switching-a-build-thats-already-under-way) |
+| Get an independent review of what this chat just built | **outside-review** | `/outside-review` |
+| Have options drawn and choose between them | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` |
+| See how far along the work is | **progress-report** | `/progress-report` |
+| See or change which model does what | **preferences** | `/preferences` |
 
 ## Install
 
@@ -13,14 +28,7 @@ claude plugin marketplace add rafpot/skills
 claude plugin install rafpot-skills@rafpot
 ```
 
-The skills appear as `/build-tickets` (or `/rafpot-skills:build-tickets` if another skill already has that name).
-
-**Updates:** Claude Code doesn't auto-update plugins from marketplaces like this one unless you turn it on. Either turn it on once (`/plugin` → **Marketplaces** → `rafpot` → enable auto-update), or update by hand and restart Claude Code:
-
-```bash
-claude plugin marketplace update rafpot
-claude plugin update rafpot-skills@rafpot
-```
+The skills appear as `/build-tickets` and so on, or `/rafpot-skills:build-tickets` if another skill already has that name.
 
 ### Codex
 
@@ -29,8 +37,6 @@ codex plugin marketplace add rafpot/skills
 codex plugin add rafpot-skills@rafpot
 ```
 
-**Updates:** `codex plugin marketplace upgrade rafpot`, then restart Codex.
-
 ### Everyone else (skills.sh)
 
 ```bash
@@ -38,50 +44,143 @@ npx skills add rafpot/skills        # into the current project
 npx skills add rafpot/skills -g     # for all projects
 ```
 
-skills.sh copies the files, so updates are manual: run `npx skills update`. If you pick individual skills, always include `preferences`; install `outside-review` together with `build-tickets`, and `design-in-paper` and `pick-design` with `navigator`.
+If you pick individual skills, always include `preferences`. Install `outside-review` with `build-tickets`, and `design-in-paper` and `pick-design` with `navigator`.
 
 ### Prerequisite: Matt Pocock's skills
 
-`build-tickets` and `outside-review` call four of his skills: `tdd`, `code-review`, `grilling` and `domain-modeling`. `navigator` runs his `wayfinder` and uses `research`, with his issue-tracker setup (`/setup-matt-pocock-skills`). Install them the way his README describes, for example:
+- `build-tickets` and `outside-review` call his `tdd`, `code-review`, `grilling` and `domain-modeling`.
+- `navigator` runs his `wayfinder` and `research`, and needs his issue-tracker setup (`/setup-matt-pocock-skills`).
 
 ```bash
 npx skills add mattpocock/skills
 ```
 
-## How they fit together
+### Updating
 
-- **Planning something big** (a brand, a website, a product): `/navigator <idea>` charts a wayfinder map and works it. Each decision ticket gets its own session: a thread you talk to when it needs you, or a 🚷 background agent when it doesn't (research, tasks). Visual decisions are drawn in Paper with `design-in-paper` and put to you with `pick-design`.
-- **Building a feature:** Matt's `grill-with-docs` → `to-spec` → `to-tickets`, then `/build-tickets`. Code tickets are built test-first, reviewed, and get an `/outside-review` from other models; tickets labelled `paper` are drawn instead and done when you approve them.
-- **Throughout:** `/preferences` says which model does which job; `/progress-report` shows where things stand.
+| Installed with | How to update |
+|---|---|
+| Claude Code | Auto-update is **off** for this marketplace until you turn it on: `/plugin` → **Marketplaces** → `rafpot` → enable auto-update. Or update by hand, then restart Claude Code: `claude plugin marketplace update rafpot` and `claude plugin update rafpot-skills@rafpot` |
+| Codex | `codex plugin marketplace upgrade rafpot`, then restart Codex |
+| skills.sh | `npx skills update` |
+
+What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [releases page](https://github.com/rafpot/skills/releases).
 
 ## The skills
 
-### You start these
+### navigator: plan big, foggy work
 
-| Skill | What it does | Needs |
-|---|---|---|
-| **`/navigator`** | Runs a wayfinder map end to end: charts it from an idea (or picks up an existing map), starts a session per ticket up to your limit, collects their reports and keeps the map up to date. Running it is your go-ahead for it to open those threads. | T3 Code, Matt's `wayfinder` and `research`, `preferences`, `design-in-paper` |
-| **`/build-tickets`** | Builds a planned ticket graph with parallel builder subagents (you choose how many, 1–5). Each builds its ticket test-first, reviews its own work with `code-review`, and gets an outside review. You resolve only the decisions that need you. | T3 Code, Claude (builders), the reviewers' providers, Matt's skills, `outside-review` |
-| **`/outside-review`** | Writes a review brief for the work just built in this chat. One or more outside models review it independently, and the skill fixes the findings that matter and asks you about the rest. | T3 Code, Codex and/or Antigravity (or whichever reviewer models you choose), Matt's skills |
-| **`/preferences`** | Shows and changes which model does each job, and how many builders and sessions run at once. The other skills also ask for anything missing the first time they need it. | T3 Code |
-| **`/progress-report`** | The work this conversation is running, as one progress bar (`/progress-report kinds` for the split by kind). It also reads maps made with Matt's `wayfinder` skill, but doesn't need them. | Node. Best in T3 Code (`html_render`); prints a text bar elsewhere |
+**What it does.** It runs one of Matt's [wayfinder](https://github.com/mattpocock/skills) maps from start to finish.
+- **Gets a map.** It charts the map from your idea, or picks up a map you already have.
+- **Starts sessions.** It starts a session for each decision that's ready, up to your sessions-at-once limit:
+  - decisions that need you open as **separate threads you talk to**;
+  - research and other work that doesn't need you runs as **🚷 background agents**.
+- **Collects reports.** Each session reports back when its ticket closes, and navigator keeps the map up to date. It's the only one that edits the map.
+- **Handles design.** Visual decisions are drawn in Paper and put to you with pick-design.
 
-### The agent can start these itself
+**Use it when:**
+- the work is too big for one conversation;
+- many decisions depend on each other;
+- you can't yet see the way from here to the finish. Examples: a brand, a website, a new product's direction.
 
-| Skill | What it does | Needs |
-|---|---|---|
-| **`design-in-paper`** | How design work is drawn in [Paper](https://paper.design): the thread you talk to connects to Paper and checks the right file is open; a worker on your design model draws the options on its own page; you choose with pick-design. | Paper, T3 Code |
-| **`pick-design`** | When an agent has drawn design options in [Paper](https://paper.design), it opens a click-through page where you pick one option per question and leave notes. Your answers go straight back to the agent. | Paper, Node. Optional native macOS window (needs Swift to build) |
+**Don't use it for** a feature whose scope is already clear. Use `grill-with-docs` → `to-spec` → `to-tickets` → `build-tickets` instead.
+
+**Start:** `/navigator <idea>`, or `/navigator <map URL | issue number | path to map.md>`. Running it is your go-ahead for it to open the session threads.
+
+**The first time** it asks which models to use (orchestrate, research, design, build) and how many sessions may run at once.
+
+**When it's done** it gives you the decisions and the hand-off, usually a spec ready for `to-spec` and `to-tickets`.
+
+### build-tickets: build a spec's tickets
+
+**What it does.** It builds a planned ticket graph with parallel builders (1–5 at once, your choice), always respecting "Blocked by":
+- **Code tickets.** Each builder works in its own worktree. It builds test-first with `tdd`, commits, reviews its own code with `code-review`, then gets an **outside review** from other models. Builders never ask you anything. Finished tickets are merged into your feature branch, and only the decisions that need you are brought to you.
+- **Tickets labelled `paper`** are design tickets. A design worker draws them in Paper, you choose with pick-design, and the ticket is done when you approve. There's no code review for these.
+
+**Use it when** you have a spec and tickets with "Blocked by" links, as Matt's `to-spec` → `to-tickets` produce, as GitHub issues or local ticket files.
+
+**Don't use it for:**
+- unplanned work: plan it first;
+- a one-line fix: just ask your agent.
+
+**Start:**
+- `/build-tickets` builds everything open and unblocked;
+- `/build-tickets 12 13 15` builds only those tickets;
+- `/build-tickets builders 2` limits this run to two builders.
+
+**The first time** it asks for the build model, the review models and how many builders may run at once, plus the design model if any ticket is labelled `paper`.
+
+#### Switching a build that's already under way
+
+You can move an existing build over to build-tickets at any point:
+1. **Stop the other build's thread**, so two orchestrators don't work on the same branch.
+2. **Commit or stash** any half-done work.
+3. **Mark tickets that are already finished as done or closed**, so they're skipped.
+4. **Run `/build-tickets`** on your current feature branch, or name the tickets you want.
+
+### outside-review: get other models to check your work
+
+**What it does.**
+- **Writes a brief** about the work this chat just built: what was decided, what's deliberate, and where the risk is.
+- **Sends it to reviewers.** One or more other models review it independently, each writing its own findings file in `docs/review/`.
+- **Acts on the findings.** It fixes the material findings itself, notes why others don't matter, and asks you only about real changes of direction.
+
+**Use it when** you've just finished a feature or ticket in a chat and want an independent check before moving on. build-tickets already runs it for every code ticket.
+
+**Don't use it for** reviewing code this chat didn't build. The brief depends on what this chat knows.
+
+**Start:**
+- `/outside-review` uses your saved review models;
+- `/outside-review 6.2 sol xhigh, gemini 4 neon high` uses those models for this run only.
+
+**The first time** it asks which model or models should review.
+
+### design-in-paper: draw design options in Paper
+
+**What it does.** It's the way design work is done in [Paper](https://paper.design):
+- **Your thread handles the setup:** the thread you talk to gets the Paper link, connects to Paper, and checks the right file is open.
+- **A worker draws:** a worker on your **design** model draws 2–4 options on its own page.
+- **You choose with pick-design.**
+
+Agents use it by themselves whenever something needs to be drawn: navigator sessions, build-tickets' `paper` tickets, or your own request.
+
+**Use it when** you want to see options before deciding how something looks: screens, layouts, brand pieces.
+
+**Start:** just ask for designs, or `/design-in-paper` in a thread of its own.
+
+**Needs:** the Paper app open. It will open Paper and connect it if it can.
+
+### pick-design: choose between drawn options
+
+**What it does.** It opens a click-through review: one question at a time, with the options side by side. You pick one per question and leave notes, and your answers go straight back to the agent that asked. It runs in your browser, or in an optional native Mac window.
+
+**Use it when** you don't need to do anything yourself; design-in-paper opens it whenever there's something to choose. On a Mac you can build the optional window (see below).
 
 ![pick-design showing one question with three options](docs/pick-design.png)
 
+### progress-report: see where things stand
+
+**What it does.** Shows the work this conversation is running as one bar: done, in progress, waiting for you, and not started.
+
+**Use it when** a build or a map has been running for a while and you want the picture at a glance.
+
+**Start:** `/progress-report`, or `/progress-report kinds` to split the bar by kind of ticket. It works for build-tickets runs and for wayfinder maps.
+
+### preferences: choose which model does what
+
+**What it does.** One place for which model does each job, and how many builders and sessions run at once. Other skills ask for anything missing **in the chat, the first time they need it**, never when you install or update. Background builders never ask.
+
+**Start:**
+- `/preferences` walks through everything;
+- `/preferences show` prints what's saved;
+- `/preferences review sol xhigh, neon high` changes one job directly.
+
 ## Choosing models
 
-The first time a skill needs a model or limit you haven't chosen, it asks, offering suggested options to click (only ones your T3 Code actually has). Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and updates never touch that file. Change them any time with `/preferences`.
+Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and updates never touch that file. Choices from earlier versions are imported automatically. Only models your T3 Code actually has are offered.
 
 | Job | Suggested (first is the default) |
 |---|---|
-| Orchestrate (the thread running navigator or build-tickets) | Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
+| Orchestrate (the thread you run navigator or build-tickets in) | Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
 | Build | Opus 5.5 High · Gemini 4 Neon High |
 | Review (one or more) | Sol 6.2 xHigh · Opus 5.5 High · Gemini 4 Neon High |
 | Design | Opus 5.5 High · Fable 5.2 High · Gemini 4 Neon High |
@@ -89,17 +188,20 @@ The first time a skill needs a model or limit you haven't chosen, it asks, offer
 | Builders at once | 5 · 3 · 2 · 1 |
 | Sessions at once (navigator) | 3 · 2 · 1 · 5 |
 
-- `/preferences show` prints what's saved; `/preferences review sol xhigh, neon high` sets one job directly.
-- Name models after a command to use them **for one run only**, without saving them:
+- **For one run only:** name models after a command and they're used without being saved:
   ```
   /outside-review 6.2 sol xhigh, gemini 4 neon high
   /build-tickets builders 2 builder opus 5.5 high reviewers 6.2 sol xhigh
   /navigator <map> sessions 2 design gemini 4 neon high
   ```
-- A skill can't switch the model of the thread you run it in, so navigator and build-tickets check it against your orchestrate choice and show a clear warning if they differ.
-- If a chosen model isn't available, the skill stops and tells you. It never quietly swaps in another model.
+- **Your thread's own model:** a skill can't switch the model of the thread you run it in. navigator and build-tickets compare it with your orchestrate choice and show a clear warning if they differ.
+- **Unavailable models:** if a chosen model isn't available, the skill stops and tells you. It never quietly swaps in another model.
 
-**The setup I use:** a **Claude Fable 5.2 (High)** main thread runs `/navigator` or `/build-tickets`. Builders run on **Claude Opus 5.5 (High)**, design on **Gemini 4 Neon (High)**, and outside reviews come from **GPT-6.2 Sol (xHigh)** and **Gemini 4 Neon (High)**.
+**The setup I use:**
+- a **Claude Fable 5.2 (High)** main thread runs `/navigator` or `/build-tickets`;
+- builders run on **Claude Opus 5.5 (High)**;
+- design runs on **Gemini 4 Neon (High)**;
+- outside reviews come from **GPT-6.2 Sol (xHigh)** and **Gemini 4 Neon (High)**.
 
 ## pick-design's optional Mac app
 
@@ -111,11 +213,14 @@ This builds `Pick Design.app` into `~/Library/Application Support/PickDesign/`, 
 
 ## Working on this repo
 
-See [AGENTS.md](AGENTS.md). `scripts/link.sh` symlinks the skills into `~/.claude/skills` and `~/.agents/skills` for development. `scripts/check.mjs` runs the checks, and `scripts/release.sh` cuts a release. The changes are in [CHANGELOG.md](CHANGELOG.md).
+See [AGENTS.md](AGENTS.md).
+- `scripts/link.sh` symlinks the skills into `~/.claude/skills` and `~/.agents/skills` for development.
+- `scripts/check.mjs` runs the checks.
+- `scripts/release.sh` cuts a release.
 
 ## Credits
 
-`navigator`, `build-tickets` and `outside-review` stand on [Matt Pocock's skills](https://github.com/mattpocock/skills): wayfinder, the test-first loop, the two-axis code review and the grilling sessions are his, and this repo's layout and install routes follow his. Thank you, Matt.
+`navigator`, `build-tickets` and `outside-review` stand on [Matt Pocock's skills](https://github.com/mattpocock/skills). wayfinder, the test-first loop, the two-axis code review and the grilling sessions are his, and this repo's layout and install routes follow his. Thank you, Matt.
 
 ## Licence
 

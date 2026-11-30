@@ -9,6 +9,7 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 - **design-in-paper** (new): how design work is done in Paper. The thread you talk to handles the link, the connection and the open file and runs pick-design; a drawing worker on your design model draws on its own page and returns a deck.
 - **build-tickets**: models come from preferences; tickets labelled `paper` go to a design worker and are done when you approve the design, with no code review.
 - **outside-review**: reviewers come from preferences; findings files are named by model and level.
+- README rewritten as a guide: a link to the 2-minute narrated tour, "which skill do I use?", and for each skill what it does, when to use it and when not to, plus switching a build that's already under way.
 - README: how to update each install route. Claude Code doesn't auto-update third-party marketplaces unless you turn it on (the README wrongly said it did).
 - `SETTINGS.md` is gone (replaced by preferences). `/outside-review setup` and `/build-tickets setup` still work.
 

@@ -1,5 +1,9 @@
 # pick-design
 
+[![Watch the 1:46 video guide to pick-design](../../docs/videos/pick-design.png)](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0)
+
+**[▶ Watch the 1:46 video guide](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0)**: everything pick-design does and how to use it, from start to finish. The details are below, and the overview is in the [main README](../../README.md#pick-design-choose-between-drawn-options).
+
 A local, zero-dependency click-through review page for choosing between design options one question at a time.
 
 When an agent finishes drawing options in Paper, it exports PNGs, writes a small JSON deck, and runs `review.mjs`. The script serves a calm single-question review page on `127.0.0.1`, saves every answer immediately so nothing is lost on refresh or crash, and prints the final answers JSON to `stdout` when you press **Submit**.

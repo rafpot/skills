@@ -6,17 +6,17 @@ Eight agent skills I use every day. They plan big work, build planned tickets wi
 
 ## Which skill do I use?
 
-| I want to… | Use | Start it with |
-|---|---|---|
-| Plan something big and still foggy (a brand, a website, a product's direction) | **navigator** | `/navigator <your idea>` or `/navigator <map link>` |
-| Turn a feature idea into a spec and tickets | Matt's **grill-with-docs** → **to-spec** → **to-tickets** | `/grill-with-docs` |
-| Build a spec's tickets | **build-tickets** | `/build-tickets` |
-| Switch a build that's already under way to build-tickets | **build-tickets** | see [Switching mid-build](#switching-a-build-thats-already-under-way) |
-| Get an independent review of what this chat just built | **outside-review** | `/outside-review` |
-| Have several models research the same question, and get one merged answer | **research-panel** | `/research-panel <question>` |
-| Have options drawn and choose between them | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` |
-| See how far along the work is | **progress-report** | `/progress-report` |
-| See or change which model does what | **rafpot-preferences** | `/rafpot-preferences` |
+| I want to… | Use | Start it with | Video |
+|---|---|---|---|
+| Plan something big and still foggy (a brand, a website, a product's direction) | **navigator** | `/navigator <your idea>` or `/navigator <map link>` | [▶ 2:26](https://player.mediadelivery.net/play/826626/1a59ad8b-e3ed-49d5-b355-1884c7923fa9) |
+| Turn a feature idea into a spec and tickets | Matt's **grill-with-docs** → **to-spec** → **to-tickets** | `/grill-with-docs` | |
+| Build a spec's tickets | **build-tickets** | `/build-tickets` | [▶ 2:37](https://player.mediadelivery.net/play/826626/3053864e-e423-48f1-a1c7-bffc36a563ca) |
+| Switch a build that's already under way to build-tickets | **build-tickets** | see [Switching mid-build](#switching-a-build-thats-already-under-way) | [▶ 2:37](https://player.mediadelivery.net/play/826626/3053864e-e423-48f1-a1c7-bffc36a563ca) |
+| Get an independent review of what this chat just built | **outside-review** | `/outside-review` | [▶ 2:31](https://player.mediadelivery.net/play/826626/6946ee52-59b4-494e-8255-496ebd4fd48a) |
+| Have several models research the same question, and get one merged answer | **research-panel** | `/research-panel <question>` | [▶ 2:13](https://player.mediadelivery.net/play/826626/0d79fdbf-3956-43a2-8a65-028e9cc9cec0) |
+| Have options drawn and choose between them | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
+| See how far along the work is | **progress-report** | `/progress-report` | [▶ 1:41](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a) |
+| See or change which model does what | **rafpot-preferences** | `/rafpot-preferences` | [▶ 2:05](https://player.mediadelivery.net/play/826626/6f27bd01-95ac-40d3-8fd3-82c57279c9b3) |
 
 ## Install
 
@@ -70,6 +70,8 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 
 ### navigator: plan big, foggy work
 
+▶ [Watch the 2:26 video](https://player.mediadelivery.net/play/826626/1a59ad8b-e3ed-49d5-b355-1884c7923fa9)
+
 **What it does.** It runs one of Matt's [wayfinder](https://github.com/mattpocock/skills) maps from start to finish.
 - **Gets a map.** It charts the map from your idea, or picks up a map you already have.
 - **Starts sessions.** It starts a session for each decision that's ready, up to your sessions-at-once limit:
@@ -92,6 +94,8 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 **When it's done** it gives you the decisions and the hand-off, usually a spec ready for `to-spec` and `to-tickets`.
 
 ### build-tickets: build a spec's tickets
+
+▶ [Watch the 2:37 video](https://player.mediadelivery.net/play/826626/3053864e-e423-48f1-a1c7-bffc36a563ca)
 
 **What it does.** It builds a planned ticket graph with parallel builders (1–5 at once, your choice), always respecting "Blocked by":
 - **Code tickets.** Each builder works in its own worktree. It builds test-first with `tdd`, commits, reviews its own code with `code-review`, then gets an **outside review** from other models. Builders never ask you anything. Finished tickets are merged into your feature branch, and only the decisions that need you are brought to you.
@@ -120,6 +124,8 @@ You can move an existing build over to build-tickets at any point:
 
 ### outside-review: get other models to check your work
 
+▶ [Watch the 2:31 video](https://player.mediadelivery.net/play/826626/6946ee52-59b4-494e-8255-496ebd4fd48a)
+
 **What it does.**
 - **Writes a brief** about the work this chat just built: what was decided, what's deliberate, and where the risk is.
 - **Sends it to reviewers.** One or more other models review it independently, each writing its own findings file in `docs/review/`.
@@ -136,6 +142,8 @@ You can move an existing build over to build-tickets at any point:
 **The first time** it asks which model or models should review.
 
 ### research-panel: several models research the same question
+
+▶ [Watch the 2:13 video](https://player.mediadelivery.net/play/826626/0d79fdbf-3956-43a2-8a65-028e9cc9cec0)
 
 **What it does.**
 - **Starts a panel.** Your thread starts a 🚷 panel subagent for the question and carries on working.
@@ -156,6 +164,8 @@ You can move an existing build over to build-tickets at any point:
 
 ### design-in-paper: draw design options in Paper
 
+▶ [Watch the 2:12 video](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071)
+
 **What it does.** It's the way design work is done in [Paper](https://paper.design):
 - **Your thread handles the setup:** the thread you talk to gets the Paper link, connects to Paper, and checks the right file is open.
 - **A worker draws:** a worker on your **design** model draws 2–4 options on its own page.
@@ -171,6 +181,8 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 
 ### pick-design: choose between drawn options
 
+▶ [Watch the 1:46 video](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0)
+
 **What it does.** It opens a click-through review: one question at a time, with the options side by side. You pick one per question and leave notes, and your answers go straight back to the agent that asked. It runs in your browser, or in an optional native Mac window.
 
 **Use it when** you don't need to do anything yourself; design-in-paper opens it whenever there's something to choose. On a Mac you can build the optional window (see below).
@@ -179,6 +191,8 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 
 ### progress-report: see where things stand
 
+▶ [Watch the 1:41 video](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a)
+
 **What it does.** Shows the work this conversation is running as one bar: done, in progress, waiting for you, and not started.
 
 **Use it when** a build or a map has been running for a while and you want the picture at a glance.
@@ -186,6 +200,8 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 **Start:** `/progress-report`, or `/progress-report kinds` to split the bar by kind of ticket. It works for build-tickets runs and for wayfinder maps.
 
 ### rafpot-preferences: choose which model does what
+
+▶ [Watch the 2:05 video](https://player.mediadelivery.net/play/826626/6f27bd01-95ac-40d3-8fd3-82c57279c9b3)
 
 **What it does.** One place for which model does each job, and how many builders and sessions run at once. Other skills ask for anything missing **in the chat, the first time they need it**, never when you install or update. Background builders never ask.
 

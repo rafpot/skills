@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.2.0 (2026-11-30)
+
 - **navigator** (new): runs a wayfinder map end to end. It charts the map from an idea or picks up an existing one, starts one session per ticket (peer threads for tickets that need you, 🚷 background subagents for research and agent tasks) on your chosen models, collects their reports, and is the only writer of the map.
 - **preferences** (new): one place for which model does what (orchestrate, build, review, design, research) and how many builders and sessions run at once. Suggested options appear as clickable choices. Saved in `~/.config/rafpot-skills/preferences.json` through a small tested helper; your choices from `settings.json` are imported once, and that file is left untouched so older installs keep working.
 - **design-in-paper** (new): how design work is done in Paper. The thread you talk to handles the link, the connection and the open file and runs pick-design; a drawing worker on your design model draws on its own page and returns a deck.

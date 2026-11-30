@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.3.0 (2026-11-30)
+
 - **research-panel** (new): research one problem with several models at once. Your thread starts a panel subagent, which sends the same brief to every model in your `research` list, merges their findings (agreements, conflicts checked against the sources, open questions) into `summary.md`, and reports one answer. Ask for one with `/research-panel <question>`, or let a thread start one by itself when a question it can't yet answer needs real investigation. One panel per problem.
 - **rafpot-preferences** (renamed from `preferences`): the command is now `/rafpot-preferences`, so it doesn't clash with other packages' skills. Your saved choices stay where they were and carry over. It also has two new choices: the research orchestrator when **you** start a panel (`researchOrchestrate`, suggested Fable 5.2 High) and when **a thread** starts one by itself (`researchOrchestrateAuto`, suggested Opus 5.5 High).
 - **If you installed with skills.sh**, run `npx skills add rafpot/skills` again (with `-g` if you installed globally) to get the two new skills, then `npx skills remove preferences` to remove the old copy. Plugin installs do this by themselves. This is a minor release despite the rename, because nothing you saved changes.

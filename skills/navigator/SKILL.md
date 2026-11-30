@@ -7,19 +7,19 @@ argument-hint: "<idea | map URL | issue number | path to map.md> [sessions <n>] 
 
 # Navigator
 
-Navigator runs a [wayfinder](https://github.com/mattpocock/skills) map from this thread. It charts the map if there isn't one yet. Then it starts one **session** per frontier ticket, on the models from `preferences`, and collects each session's report. It is the **only writer** of the map. It keeps going until the way to the destination is clear.
+Navigator runs a [wayfinder](https://github.com/mattpocock/skills) map from this thread. It charts the map if there isn't one yet. Then it starts one **session** per frontier ticket, on the models from `rafpot-preferences`, and collects each session's report. It is the **only writer** of the map. It keeps going until the way to the destination is clear.
 
 **Requirements:**
 - T3 Code: `orchestrator_capabilities`, `t3_thread_launch`, `t3_thread_send`, `t3_thread_read` and `delegate_task`.
-- From this package: `preferences`, and `design-in-paper` for visual tickets.
-- From Matt Pocock's skills: `wayfinder`, `research`, `grilling` and `domain-modeling`, with an issue tracker set up for them (`setup-matt-pocock-skills`).
+- From this package: `rafpot-preferences`, `research-panel` for research tickets, and `design-in-paper` for visual tickets.
+- From Matt Pocock's skills: `wayfinder`, `grilling` and `domain-modeling`, with an issue tracker set up for them (`setup-matt-pocock-skills`).
 
 **Running `/navigator` is the user's request for new threads.** That covers top-level peer threads for every ticket that needs the user, up to the sessions-at-once limit, including tickets that unblock later, until the map is done or the user says stop. No further confirmation is needed. Name every thread you open by its `link`.
 
 ## 1. Preflight
 
-1. **Settings.** Get `orchestrate`, `build`, `design`, `research` and `maxSessions` from `preferences`. Values typed after the command override them for this run (see `preferences`, "Per-run overrides"). For any key still missing, use `preferences` in its Edit role now, before anything is dispatched; this thread is the one the user talks to. Turn each model into a target as `preferences` describes, so both the `delegate_task` and the `t3_thread_launch` shapes are ready.
-2. **The orchestrator check.** Call `orchestrator_capabilities`. If this thread isn't on the `orchestrate` model, show the warning from `preferences` as its own message, then carry on.
+1. **Settings.** Get `orchestrate`, `build`, `design`, `research`, `researchOrchestrateAuto` and `maxSessions` from `rafpot-preferences`. Values typed after the command override them for this run (see `rafpot-preferences`, "Per-run overrides"). For any key still missing, use `rafpot-preferences` in its Edit role now, before anything is dispatched; this thread is the one the user talks to. Turn each model into a target as `rafpot-preferences` describes, so both the `delegate_task` and the `t3_thread_launch` shapes are ready.
+2. **The orchestrator check.** Call `orchestrator_capabilities`. If this thread isn't on the `orchestrate` model, show the warning from `rafpot-preferences` as its own message, then carry on.
 3. **Find wayfinder.** `wayfinder` can only be started by the user, so read its file instead. Look for `wayfinder/SKILL.md` in these places, in order, and record the absolute path:
    - `.claude/skills/wayfinder/` and `.agents/skills/wayfinder/` in the project;
    - `~/.claude/skills/wayfinder/` and `~/.agents/skills/wayfinder/`;
@@ -31,7 +31,7 @@ Navigator runs a [wayfinder](https://github.com/mattpocock/skills) map from this
 
 ## 2. Chart the map (when given an idea, not a map)
 
-Follow wayfinder's "Chart the map" steps 1 to 4 in this thread: name the destination, map the frontier, create the map, then create and wire the tickets. Skip its step 5. Research tickets go through step 4 of this skill instead, with the research models and the sessions-at-once limit. Then continue with step 3.
+Follow wayfinder's "Chart the map" steps 1 to 4 in this thread: name the destination, map the frontier, create the map, then create and wire the tickets. Skip its step 5. Research tickets go through step 4 of this skill instead, as research panels within the sessions-at-once limit. Then continue with step 3.
 
 ## 3. Load the map and sort the frontier
 
@@ -43,7 +43,7 @@ Load the map: its Destination, Notes, Decisions so far, Not yet specified and Ou
 | Design | `prototype` about how something **looks** (screens, layout, brand, visuals) | peer thread; it draws through design-in-paper | orchestrate, then design | `Wayfinder: <ticket>` |
 | Prototype | `prototype` about logic, behaviour or wording | peer thread | orchestrate | `Wayfinder: <ticket>` |
 | User task | `task` that only the user can do (sign up, provide access, decide in person) | peer thread with a checklist | orchestrate | `Wayfinder: <ticket>` |
-| Research | `research` | one subagent per research model | research | `🚷 Research: <ticket> · <model>` |
+| Research | `research` | one research panel subagent | researchOrchestrateAuto, then research | `🚷 Research panel: <ticket>` |
 | Agent task | `task` the agent can do alone | subagent | build | `🚷 Task: <ticket>` |
 
 When you're unsure whether a ticket needs the user, run it as a peer thread. The 🚷 sign marks work that doesn't need the user.
@@ -52,7 +52,7 @@ When you're unsure whether a ticket needs the user, run it as a peer thread. The
 
 ## 4. Dispatch, up to the limit
 
-**The limit.** `maxSessions` counts **every running worker**: each peer thread, and each research or task subagent. Before a research ticket with several models, tell the user how many runs it will start. Start frontier tickets in order, on the critical path first, until the limit is reached. After each start, post one line naming the ticket and the thread's `link`. That line is also your record of what's running.
+**The limit.** `maxSessions` counts **every running worker**: each peer thread, each research panel (one, however many researchers it starts) and each task subagent. Before a research ticket, tell the user how many runs it will start: the panel plus one per research model. Start frontier tickets in order, on the critical path first, until the limit is reached. After each start, post one line naming the ticket and the thread's `link`. That line is also your record of what's running.
 
 ### Peer sessions
 
@@ -81,17 +81,9 @@ When you're unsure whether a ticket needs the user, run it as a peer thread. The
 ### Research tickets
 
 1. **Claim** the ticket.
-2. **Start one subagent per research model** with `delegate_task`, all in the same turn: `mode: "async"`, `isolation: "worktree"`, the model's target, and the title from the table. Each subagent's task:
-   - "Do this research yourself, without starting another agent";
-   - follow `research`'s steps for the source rules: primary sources, a citation for every claim, and marking inference as inference;
-   - the question;
-   - write the findings to `research/<ticket-slug>/<model>-<level>.md`;
-   - commit it on the branch `research/<ticket-slug>-<model>-<level>`;
-   - reply with the branch, the path and a five-line summary.
-3. **When every subagent has finished:**
-   - With **one model**, its findings are the answer.
-   - With **several**, merge them: where they agree, say so; where they conflict, check the cited sources yourself and say which claim holds, or that it's unresolved.
-4. **Record it.** Post the resolution comment, linking each findings branch, and close the ticket. Apply the map changes in step 6. A subagent that failed or was cancelled is reported to the user, who decides whether to rerun it.
+2. **Start a research panel.** Call the Skill tool for `research-panel` (or `rafpot-skills:research-panel` when your skill list shows that name) and follow its steps 2 to 4 with its "navigator's research tickets" rules. The ticket's question and the map's relevant decisions and Notes make up the scope.
+3. **When the panel reports**, read its `summary.md`. Post the resolution comment with the answer, linking the `research/<ticket-slug>` branch, and close the ticket. Apply the map changes in step 6, including unresolved conflicts or open questions that become new tickets.
+4. **A panel that failed** or was cancelled is reported to the user, who decides whether to rerun it.
 
 ### Agent tasks
 

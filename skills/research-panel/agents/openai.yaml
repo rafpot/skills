@@ -1,0 +1,3 @@
+interface:
+  display_name: "Research Panel"
+  short_description: "Research one problem with several models at once and merge their findings"

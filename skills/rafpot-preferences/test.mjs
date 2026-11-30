@@ -89,11 +89,22 @@ test('unknown fields are kept, and an invalid saved value reads as invalid', (d)
   assert.deepEqual(saved.models.build, opus);
 });
 
+test('a 1.2.0 file gains the research orchestrator keys without losing anything', (d) => {
+  const v120 = { version: 1, models: { build: opus, review: [sol] }, maxBuilders: 3 };
+  writeFileSync(join(d, 'preferences.json'), JSON.stringify(v120));
+  assert.deepEqual(run(d, 'get', 'researchOrchestrate', 'researchOrchestrateAuto').out.missing, ['researchOrchestrate', 'researchOrchestrateAuto']);
+  assert.equal(run(d, 'set', 'researchOrchestrateAuto', JSON.stringify(opus)).code, 0);
+  assert.equal(run(d, 'set', 'researchOrchestrate', '[]').code, 1, 'one model, not a list');
+  const saved = JSON.parse(readFileSync(join(d, 'preferences.json'), 'utf8'));
+  assert.deepEqual(saved, { ...v120, models: { ...v120.models, researchOrchestrateAuto: opus } });
+});
+
 // Concurrent writers: every key must survive.
 const d = fresh();
 const writes = [
   ['orchestrate', opus], ['build', opus], ['design', opus], ['review', [sol, opus]],
-  ['research', [opus]], ['maxBuilders', 4], ['maxSessions', 2],
+  ['research', [opus]], ['researchOrchestrate', opus], ['researchOrchestrateAuto', sol],
+  ['maxBuilders', 4], ['maxSessions', 2],
 ];
 await Promise.all(writes.map(([k, v]) => new Promise((res, rej) => {
   const p = spawn(process.execPath, [script, 'set', k, JSON.stringify(v)], { env: { ...process.env, RAFPOT_PREFS_DIR: d } });

@@ -1,6 +1,6 @@
 # rafpot skills
 
-Seven agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, design in Paper, and show progress at a glance, and one place sets which model does each job. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
+Eight agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, and show progress at a glance, and one place sets which model does each job. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
 
 [![Watch the 2-minute tour](docs/tour-thumbnail.png)](https://player.mediadelivery.net/play/826626/ecdbab97-d89a-428a-95d7-8e3bed6b0322)
 
@@ -13,9 +13,10 @@ Seven agent skills I use every day. They plan big work, build planned tickets wi
 | Build a spec's tickets | **build-tickets** | `/build-tickets` |
 | Switch a build that's already under way to build-tickets | **build-tickets** | see [Switching mid-build](#switching-a-build-thats-already-under-way) |
 | Get an independent review of what this chat just built | **outside-review** | `/outside-review` |
+| Have several models research the same question, and get one merged answer | **research-panel** | `/research-panel <question>` |
 | Have options drawn and choose between them | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` |
 | See how far along the work is | **progress-report** | `/progress-report` |
-| See or change which model does what | **preferences** | `/preferences` |
+| See or change which model does what | **rafpot-preferences** | `/rafpot-preferences` |
 
 ## Install
 
@@ -44,12 +45,12 @@ npx skills add rafpot/skills        # into the current project
 npx skills add rafpot/skills -g     # for all projects
 ```
 
-If you pick individual skills, always include `preferences`. Install `outside-review` with `build-tickets`, and `design-in-paper` and `pick-design` with `navigator`.
+If you pick individual skills, always include `rafpot-preferences`. Install `outside-review` with `build-tickets`, and `research-panel`, `design-in-paper` and `pick-design` with `navigator`.
 
 ### Prerequisite: Matt Pocock's skills
 
 - `build-tickets` and `outside-review` call his `tdd`, `code-review`, `grilling` and `domain-modeling`.
-- `navigator` runs his `wayfinder` and `research`, and needs his issue-tracker setup (`/setup-matt-pocock-skills`).
+- `navigator` runs his `wayfinder`, and needs his issue-tracker setup (`/setup-matt-pocock-skills`).
 
 ```bash
 npx skills add mattpocock/skills
@@ -61,7 +62,7 @@ npx skills add mattpocock/skills
 |---|---|
 | Claude Code | Auto-update is **off** for this marketplace until you turn it on: `/plugin` → **Marketplaces** → `rafpot` → enable auto-update. Or update by hand, then restart Claude Code: `claude plugin marketplace update rafpot` and `claude plugin update rafpot-skills@rafpot` |
 | Codex | `codex plugin marketplace upgrade rafpot`, then restart Codex |
-| skills.sh | `npx skills update` |
+| skills.sh | `npx skills update`. A version that adds or renames skills needs `npx skills add rafpot/skills` again (add `-g` if you installed globally); the CHANGELOG says when |
 
 What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [releases page](https://github.com/rafpot/skills/releases).
 
@@ -73,7 +74,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 - **Gets a map.** It charts the map from your idea, or picks up a map you already have.
 - **Starts sessions.** It starts a session for each decision that's ready, up to your sessions-at-once limit:
   - decisions that need you open as **separate threads you talk to**;
-  - research and other work that doesn't need you runs as **🚷 background agents**.
+  - research runs as a **🚷 research panel** (see below), and other work that doesn't need you runs as **🚷 background agents**.
 - **Collects reports.** Each session reports back when its ticket closes, and navigator keeps the map up to date. It's the only one that edits the map.
 - **Handles design.** Visual decisions are drawn in Paper and put to you with pick-design.
 
@@ -86,7 +87,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 
 **Start:** `/navigator <idea>`, or `/navigator <map URL | issue number | path to map.md>`. Running it is your go-ahead for it to open the session threads.
 
-**The first time** it asks which models to use (orchestrate, research, design, build) and how many sessions may run at once.
+**The first time** it asks which models to use (orchestrate, research, research orchestrator, design, build) and how many sessions may run at once.
 
 **When it's done** it gives you the decisions and the hand-off, usually a spec ready for `to-spec` and `to-tickets`.
 
@@ -134,6 +135,25 @@ You can move an existing build over to build-tickets at any point:
 
 **The first time** it asks which model or models should review.
 
+### research-panel: several models research the same question
+
+**What it does.**
+- **Starts a panel.** Your thread starts a 🚷 panel subagent for the question and carries on working.
+- **Sends one brief to every model.** The panel writes one brief and sends it to each model in your research list. Each researches independently, read-only, and writes its own findings file.
+- **Merges the answers.** The panel notes where the models agree, checks the sources itself where they disagree, and writes `summary.md` to `docs/research/<date>-<topic>/`. Your thread gets one answer: what was found, how sure the panel is, and what's still open. Nothing is committed.
+
+**Use it when** getting the answer wrong would be costly, or the question needs real digging: why something is slow, how a system really behaves, what an API or platform allows. Two separate problems get two panels, running side by side.
+
+**Don't use it for** a question one quick look answers, or a follow-up the last summary already covers.
+
+**Start:**
+- `/research-panel <question>` uses your saved models;
+- `/research-panel lead <model> <level>, models <model> <level>, …: <question>` picks the models for this run only.
+
+**It also starts by itself.** A thread you're talking to may start a panel when it hits a question that isn't answered yet, needs real investigation, and the work depends on it. It tells you in one line and says how many runs that is. navigator handles its research tickets this way. Builders and other background agents never start panels.
+
+**The first time** it asks for your research models and research orchestrators. The orchestrator runs the panel and merges the findings, and you choose it separately for panels you start and panels a thread starts by itself.
+
 ### design-in-paper: draw design options in Paper
 
 **What it does.** It's the way design work is done in [Paper](https://paper.design):
@@ -165,14 +185,14 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 
 **Start:** `/progress-report`, or `/progress-report kinds` to split the bar by kind of ticket. It works for build-tickets runs and for wayfinder maps.
 
-### preferences: choose which model does what
+### rafpot-preferences: choose which model does what
 
 **What it does.** One place for which model does each job, and how many builders and sessions run at once. Other skills ask for anything missing **in the chat, the first time they need it**, never when you install or update. Background builders never ask.
 
 **Start:**
-- `/preferences` walks through everything;
-- `/preferences show` prints what's saved;
-- `/preferences review sol xhigh, neon high` changes one job directly.
+- `/rafpot-preferences` walks through everything;
+- `/rafpot-preferences show` prints what's saved;
+- `/rafpot-preferences review sol xhigh, neon high` changes one job directly.
 
 ## Choosing models
 
@@ -185,6 +205,8 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 | Review (one or more) | Sol 6.2 xHigh · Opus 5.5 High · Gemini 4 Neon High |
 | Design | Opus 5.5 High · Fable 5.2 High · Gemini 4 Neon High |
 | Research (one or more) | Opus 5.5 High · Sol 6.2 High · Terra 6.1 xHigh · Gemini 4 Neon High |
+| Research orchestrator, when you start a panel | Fable 5.2 High · Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
+| Research orchestrator, when a thread starts one | Opus 5.5 High · Fable 5.2 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | Builders at once | 5 · 3 · 2 · 1 |
 | Sessions at once (navigator) | 3 · 2 · 1 · 5 |
 
@@ -193,6 +215,7 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
   /outside-review 6.2 sol xhigh, gemini 4 neon high
   /build-tickets builders 2 builder opus 5.5 high reviewers 6.2 sol xhigh
   /navigator <map> sessions 2 design gemini 4 neon high
+  /research-panel lead opus 5.5 high, models sol 6.2 xhigh, neon 4 high: why is PDF reading slow?
   ```
 - **Your thread's own model:** a skill can't switch the model of the thread you run it in. navigator and build-tickets compare it with your orchestrate choice and show a clear warning if they differ.
 - **Unavailable models:** if a chosen model isn't available, the skill stops and tells you. It never quietly swaps in another model.

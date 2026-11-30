@@ -22,8 +22,8 @@ jobs:
         run: node scripts/check.mjs --history
       - name: pick-design tests
         run: node skills/pick-design/test.mjs
-      - name: preferences tests
-        run: node skills/preferences/test.mjs
+      - name: rafpot-preferences tests
+        run: node skills/rafpot-preferences/test.mjs
       - name: progress-report smoke run
         run: |
           node skills/progress-report/render.mjs --counts done=3,building=1,waiting=1,not-started=2 --text

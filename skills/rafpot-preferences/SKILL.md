@@ -1,12 +1,12 @@
 ---
-name: preferences
-description: The models and limits this package's skills use (orchestrate, build, review, design, research, builders at once, sessions at once). Use to look one up for navigator, build-tickets, outside-review or design-in-paper, or when the user wants to see or change them. Never for app settings or the user's general preferences.
+name: rafpot-preferences
+description: The models and limits the rafpot skills use (orchestrate, build, review, design, research, research orchestrators, builders at once, sessions at once). Use to look one up for navigator, build-tickets, outside-review, design-in-paper or research-panel, or when the user wants to see or change them. Never for app settings or the user's general preferences.
 argument-hint: "[show | <key> <value>]"
 ---
 
-# Preferences
+# rafpot-preferences
 
-These are the models and limits used by `navigator`, `build-tickets`, `outside-review` and `design-in-paper`. They're saved in one file, read and written only through `prefs.mjs` beside this `SKILL.md`. Never edit the file by hand.
+These are the models and limits used by `navigator`, `build-tickets`, `outside-review`, `design-in-paper` and `research-panel`. They're saved in one file, read and written only through `prefs.mjs` beside this `SKILL.md`. Never edit the file by hand.
 
 ```bash
 node "<this skill's folder>/prefs.mjs" get build review maxBuilders   # {"values":{…},"missing":[…],"invalid":[…]}
@@ -20,7 +20,9 @@ node "<this skill's folder>/prefs.mjs" show
 | `build` | one model | build-tickets' builders, navigator's agent tasks |
 | `review` | one or more models | outside-review |
 | `design` | one model | design-in-paper's drawing workers |
-| `research` | one or more models | navigator's research tickets |
+| `research` | one or more models | research-panel's researchers (also for navigator's research tickets) |
+| `researchOrchestrate` | one model | a research panel the **user** started with `/research-panel` |
+| `researchOrchestrateAuto` | one model | a research panel a **thread** started by itself, including navigator's |
 | `maxBuilders` | 1–5 | build-tickets: builders running at once |
 | `maxSessions` | 1–5 | navigator: sessions and workers running at once |
 
@@ -37,6 +39,8 @@ The author keeps this table up to date. The first option is the suggested defaul
 | `review` | several | GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High · Gemini 4 Neon High |
 | `design` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · Gemini 4 Neon High |
 | `research` | several | Claude Opus 5.5 High · GPT-6.2 Sol High (`codex`, `gpt-6.2-sol`, `high`) · GPT-6.1 Terra xHigh (`codex`, `gpt-6.1-terra`, `xhigh`) · Gemini 4 Neon High |
+| `researchOrchestrate` | one | Claude Fable 5.2 High · Claude Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
+| `researchOrchestrateAuto` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | `maxBuilders` | one | 5 · 3 · 2 · 1 (4 can be typed) |
 | `maxSessions` | one | 3 · 2 · 1 · 5 (4 can be typed) |
 
@@ -52,11 +56,11 @@ For another skill that needs values, and always for builders, subagents and any 
 
 ### Edit: ask and save
 
-Only in a thread the user is talking to. This covers `/preferences`, `/preferences <key> <value>`, `/outside-review setup`, `/build-tickets setup`, and a parent skill filling a missing key before it dispatches anything.
+Only in a thread the user is talking to. This covers `/rafpot-preferences`, `/rafpot-preferences <key> <value>`, `/outside-review setup`, `/build-tickets setup`, and a parent skill filling a missing key before it dispatches anything.
 
-- **`/preferences`:** run `show`, then go through every key in the table order. Show the saved choice and offer to keep it or change it.
-- **`/preferences show`:** print what's saved, in plain words, plus the file's path (`prefs.mjs path`).
-- **`/preferences <key> <value>`**, for example `/preferences review sol xhigh, neon high`: resolve and save that key with no questions.
+- **`/rafpot-preferences`:** run `show`, then go through every key in the table order. Show the saved choice and offer to keep it or change it.
+- **`/rafpot-preferences show`:** print what's saved, in plain words, plus the file's path (`prefs.mjs path`).
+- **`/rafpot-preferences <key> <value>`**, for example `/rafpot-preferences review sol xhigh, neon high`: resolve and save that key with no questions.
 - **Filling missing keys:** ask only for the keys the calling skill needs.
 
 **How to ask**, for each key:
@@ -76,6 +80,7 @@ Skills accept values typed after their command for one run only, without saving 
 
 - `orchestrate <model> <level>`, `builder <model> <level>`, `design <model> <level>`;
 - `reviewers <model> <level>, …` and `research <model> <level>, …`;
+- for `research-panel`: `lead <model> <level>` (the panel's orchestrator, whichever of the two keys applies) and `models <model> <level>, …` (its researchers, in place of `research`);
 - `builders <n>` and `sessions <n>`.
 
 They take precedence over saved values. A typed model with no level gets the level of its first suggestion in the table above, else the provider's default.
@@ -93,4 +98,4 @@ They take precedence over saved values. A typed model with no level gets the lev
 
 A skill can't choose the model of the thread it runs in. When `orchestrate` is known, `navigator` and `build-tickets` compare it with the current thread's model (`inheritedModel` and the effort in `inheritedOptions` from `orchestrator_capabilities`). If they differ, the skill's next output is one loud warning, as its own message, and then it carries on:
 
-> ⚠️ **This skill is set to run from `<orchestrate model>` (`<level>`), and this thread is on `<model>` (`<level>`).** Everything still works. For your chosen setup, restart this in a thread on that model, or change it with `/preferences orchestrate …`.
+> ⚠️ **This skill is set to run from `<orchestrate model>` (`<level>`), and this thread is on `<model>` (`<level>`).** Everything still works. For your chosen setup, restart this in a thread on that model, or change it with `/rafpot-preferences orchestrate …`.

@@ -1,7 +1,7 @@
 {
   "name": "rafpot-skills",
   "version": "1.2.0",
-  "description": "Agent skills for planning big work with wayfinder (navigator), building ticket graphs with parallel builders, outside reviews by other models, designing in Paper, and progress reports — with one place to choose which model does what. Built on Matt Pocock's skills.",
+  "description": "Agent skills for planning big work with wayfinder (navigator), building ticket graphs with parallel builders, outside reviews by other models, research panels that send one question to several models, designing in Paper, and progress reports — with one place to choose which model does what. Built on Matt Pocock's skills.",
   "author": {
     "name": "rafpot",
     "url": "https://github.com/rafpot"
@@ -14,13 +14,15 @@
     "code-review",
     "orchestration",
     "design-review",
-    "t3-code"
+    "t3-code",
+    "research"
   ],
   "skills": [
     "./skills/navigator",
     "./skills/build-tickets",
     "./skills/outside-review",
-    "./skills/preferences",
+    "./skills/research-panel",
+    "./skills/rafpot-preferences",
     "./skills/design-in-paper",
     "./skills/pick-design",
     "./skills/progress-report"

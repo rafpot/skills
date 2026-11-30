@@ -9,13 +9,13 @@ argument-hint: "[setup | tickets … | builders <n> | builder|design|orchestrate
 
 Orchestrate the implementation of a planned spec or ticket graph from this main thread. You coordinate the task graph, dispatch builder subagents, integrate finished branches, resolve steer decisions with the user, and verify the integrated result. Leave the ticket coding to the builders.
 
-This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`), the `outside-review` and `preferences` skills from the same package (plus `design-in-paper` and `pick-design` for `paper` tickets), and four skills from [Matt Pocock's skills](https://github.com/mattpocock/skills): `tdd`, `code-review`, `grilling` and `domain-modeling`.
+This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`), the `outside-review` and `rafpot-preferences` skills from the same package (plus `design-in-paper` and `pick-design` for `paper` tickets), and four skills from [Matt Pocock's skills](https://github.com/mattpocock/skills): `tdd`, `code-review`, `grilling` and `domain-modeling`.
 
 ## Arguments
 
 Any mix of these, in any order:
 
-- `setup`: change the saved builders-at-once, build model, review models, design model and orchestrate model with `preferences` (its Edit role), then continue;
+- `setup`: change the saved builders-at-once, build model, review models, design model and orchestrate model with `rafpot-preferences` (its Edit role), then continue;
 - **tickets**: ticket numbers or paths, to build only that subset of the graph;
 - **`builders <n>`**: how many builders may run at once, for this run only, for example `builders 2`;
 - **`builder <model> <level>`**: the builder model for this run only, for example `builder opus 5.5 high`;
@@ -29,7 +29,7 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
 - **One builder per ticket, at most `maxBuilders` running at once.** `maxBuilders` is the user's saved setting (1–5) or this run's `builders <n>`; step 1 resolves it. More builders finish sooner but slow the machine down.
 - **Task graph, scheduled autonomously.** Respect `Blocked by` edges and work the unblocked **frontier**. Choose the execution order and batching yourself, without asking the user. Prioritise tickets on the critical path (the ones that unblock the most downstream work), and group low-overlap tickets together when more than `maxBuilders` are ready.
 - **Sparse context pointers.** Pass builders pointers to the spec, ticket, ADRs, research notes and relevant commits rather than duplicating prose.
-- **The orchestrator:** this main thread should run on the user's `orchestrate` model from `preferences`. A skill can't choose its own thread's model, so step 1 checks it.
+- **The orchestrator:** this main thread should run on the user's `orchestrate` model from `rafpot-preferences`. A skill can't choose its own thread's model, so step 1 checks it.
 - **Two kinds of ticket.** A ticket with the label `paper` (or a `Labels:` line containing `paper` in a local ticket file) is a **design ticket**: it is drawn in Paper, not coded (step 4b). Every other ticket is a **code ticket** (step 4a). Nothing else, not the words "design" or "prototype", makes a ticket a design ticket.
 
 ## Process
@@ -38,8 +38,8 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
 
 Do all of this before any builder starts.
 
-1. **Resolve the settings.** Get `orchestrate`, `build`, `review` and `maxBuilders` from `preferences` (plus `design` if any ticket is labelled `paper`); values typed in the arguments override them for this run. For any key still missing, use `preferences` in its Edit role now; this is the thread the user talks to, and builders never ask. Turn each model into a `delegate_task` target as `preferences` describes. Each target must be available.
-2. **The orchestrator check.** Call `orchestrator_capabilities`. If this thread isn't on the `orchestrate` model, show the warning from `preferences` as its own message, then carry on. Don't stop or ask.
+1. **Resolve the settings.** Get `orchestrate`, `build`, `review` and `maxBuilders` from `rafpot-preferences` (plus `design` if any ticket is labelled `paper`); values typed in the arguments override them for this run. For any key still missing, use `rafpot-preferences` in its Edit role now; this is the thread the user talks to, and builders never ask. Turn each model into a `delegate_task` target as `rafpot-preferences` describes. Each target must be available.
+2. **The orchestrator check.** Call `orchestrator_capabilities`. If this thread isn't on the `orchestrate` model, show the warning from `rafpot-preferences` as its own message, then carry on. Don't stop or ask.
 3. **Find outside-review.** Look for the folder containing its `SKILL.md` and `BRIEF-TEMPLATE.md`, in this order:
    - `../outside-review/` beside this skill's folder;
    - `.claude/skills/outside-review/` and `.agents/skills/outside-review/` in the project;

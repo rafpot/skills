@@ -7,7 +7,8 @@
 //   node prefs.mjs get <key> [<key> …]       print {"values": {…}, "missing": [...], "invalid": [...]}
 //   node prefs.mjs set <key> '<json>'        validate and save one key
 //
-// Keys: orchestrate, build, design (one model each); review, research (a list of models);
+// Keys: orchestrate, build, design, researchOrchestrate, researchOrchestrateAuto (one model each);
+//       review, research (a list of models);
 //       maxBuilders, maxSessions (a whole number from 1 to 5).
 // A model is {"provider": "<driverKind>", "model": "<model id>", "level": "<reasoning level>"}.
 //
@@ -27,7 +28,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const VERSION = 1;
-const MODEL_KEYS = ['orchestrate', 'build', 'design'];
+const MODEL_KEYS = ['orchestrate', 'build', 'design', 'researchOrchestrate', 'researchOrchestrateAuto'];
 const LIST_KEYS = ['review', 'research'];
 const NUMBER_KEYS = ['maxBuilders', 'maxSessions'];
 const KEYS = [...MODEL_KEYS, ...LIST_KEYS, ...NUMBER_KEYS];

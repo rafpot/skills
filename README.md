@@ -13,7 +13,14 @@ claude plugin marketplace add rafpot/skills
 claude plugin install rafpot-skills@rafpot
 ```
 
-Updates itself when a new version is released. The skills appear as `/build-tickets` (or `/rafpot-skills:build-tickets` if another skill already has that name).
+The skills appear as `/build-tickets` (or `/rafpot-skills:build-tickets` if another skill already has that name).
+
+**Updates:** Claude Code doesn't auto-update plugins from marketplaces like this one unless you turn it on. Either turn it on once (`/plugin` → **Marketplaces** → `rafpot` → enable auto-update), or update by hand and restart Claude Code:
+
+```bash
+claude plugin marketplace update rafpot
+claude plugin update rafpot-skills@rafpot
+```
 
 ### Codex
 
@@ -21,6 +28,8 @@ Updates itself when a new version is released. The skills appear as `/build-tick
 codex plugin marketplace add rafpot/skills
 codex plugin add rafpot-skills@rafpot
 ```
+
+**Updates:** `codex plugin marketplace upgrade rafpot`, then restart Codex.
 
 ### Everyone else (skills.sh)
 

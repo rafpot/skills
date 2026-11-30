@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+// Reads and writes this package's preferences. Zero dependencies. Every skill goes through this
+// script, so the file is never hand-edited by an agent.
+//
+//   node prefs.mjs path                      print the preferences file's location
+//   node prefs.mjs show                      print the saved preferences (with any v1 import applied)
+//   node prefs.mjs get <key> [<key> …]       print {"values": {…}, "missing": [...], "invalid": [...]}
+//   node prefs.mjs set <key> '<json>'        validate and save one key
+//
+// Keys: orchestrate, build, design (one model each); review, research (a list of models);
+//       maxBuilders, maxSessions (a whole number from 1 to 5).
+// A model is {"provider": "<driverKind>", "model": "<model id>", "level": "<reasoning level>"}.
+//
+// The file is ${XDG_CONFIG_HOME:-~/.config}/rafpot-skills/preferences.json (RAFPOT_PREFS_DIR overrides
+// the folder, for tests). If it doesn't exist yet, values present in the older settings.json from
+// 1.0–1.1 (builder, reviewers, maxBuilders) are imported: in memory when reading, and saved on the
+// first write. settings.json itself is never written, so older installs keep working.
+//
+// Writes take a lock, re-read the file, change only the one key, validate the whole result, write a
+// temp file in the same folder and rename it over the old one. A file that isn't valid JSON, or that
+// has a newer version than this script knows, is never overwritten.
+//
+// Exit codes: 0 ok, 1 usage or invalid value, 2 the existing file can't be used (see the message).
+
+import { readFileSync, writeFileSync, renameSync, mkdirSync, rmdirSync, statSync, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+const VERSION = 1;
+const MODEL_KEYS = ['orchestrate', 'build', 'design'];
+const LIST_KEYS = ['review', 'research'];
+const NUMBER_KEYS = ['maxBuilders', 'maxSessions'];
+const KEYS = [...MODEL_KEYS, ...LIST_KEYS, ...NUMBER_KEYS];
+
+const dir = process.env.RAFPOT_PREFS_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'rafpot-skills');
+const file = join(dir, 'preferences.json');
+const legacy = join(dir, 'settings.json');
+
+const out = (obj) => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+const die = (code, message) => { process.stderr.write('preferences: ' + message + '\n'); process.exit(code); };
+
+const isModel = (m) =>
+  m && typeof m === 'object' && !Array.isArray(m) &&
+  ['provider', 'model', 'level'].every((k) => typeof m[k] === 'string' && m[k].trim() !== '');
+const isList = (l) => Array.isArray(l) && l.length > 0 && l.every(isModel);
+const isCount = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
+function valid(key, value) {
+  if (MODEL_KEYS.includes(key)) return isModel(value);
+  if (LIST_KEYS.includes(key)) return isList(value);
+  if (NUMBER_KEYS.includes(key)) return isCount(value);
+  return false;
+}
+// Where each key lives in the file.
+const getKey = (prefs, key) => (NUMBER_KEYS.includes(key) ? prefs[key] : prefs.models?.[key]);
+function setKey(prefs, key, value) {
+  if (NUMBER_KEYS.includes(key)) prefs[key] = value;
+  else prefs.models = { ...(prefs.models || {}), [key]: value };
+}
+
+// Reads the saved file. Returns null when there is none; exits 2 when it exists but can't be used.
+function readSaved() {
+  if (!existsSync(file)) return null;
+  let prefs;
+  try { prefs = JSON.parse(readFileSync(file, 'utf8')); } catch (e) {
+    die(2, `${file} is not valid JSON (${e.message}). Fix or remove it; it was not changed.`);
+  }
+  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) die(2, `${file} doesn't hold a JSON object; it was not changed.`);
+  if (typeof prefs.version === 'number' && prefs.version > VERSION) {
+    die(2, `${file} has version ${prefs.version}, newer than this skill understands (${VERSION}). Update the skills; the file was not changed.`);
+  }
+  return prefs;
+}
+
+// What the older settings.json (1.0–1.1) contributes. Only values that are present and valid.
+function importLegacy() {
+  if (!existsSync(legacy)) return {};
+  let old;
+  try { old = JSON.parse(readFileSync(legacy, 'utf8')); } catch { return {}; }
+  const prefs = {};
+  if (isModel(old?.builder)) setKey(prefs, 'build', old.builder);
+  if (isList(old?.reviewers)) setKey(prefs, 'review', old.reviewers);
+  if (isCount(old?.maxBuilders)) setKey(prefs, 'maxBuilders', old.maxBuilders);
+  return prefs;
+}
+
+function current() {
+  const saved = readSaved();
+  return saved ?? { version: VERSION, ...importLegacy() };
+}
+
+// A lock folder beside the file, so two writers can't interleave. A lock older than 10 s is stale.
+function withLock(fn) {
+  const lock = file + '.lock';
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try { mkdirSync(lock); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try { if (Date.now() - statSync(lock).mtimeMs > 10_000) { rmdirSync(lock); continue; } } catch { continue; }
+      if (Date.now() > deadline) die(2, `couldn't lock ${file} (another write is in progress). Try again.`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try { return fn(); } finally { try { rmdirSync(lock); } catch {} }
+}
+
+const [cmd, ...args] = process.argv.slice(2);
+if (cmd === 'path') {
+  process.stdout.write(file + '\n');
+} else if (cmd === 'show') {
+  out(current());
+} else if (cmd === 'get') {
+  if (!args.length) die(1, 'get needs at least one key: ' + KEYS.join(', '));
+  const unknown = args.filter((k) => !KEYS.includes(k));
+  if (unknown.length) die(1, `unknown key(s) ${unknown.join(', ')}; use ${KEYS.join(', ')}`);
+  const prefs = current();
+  const result = { values: {}, missing: [], invalid: [] };
+  for (const key of args) {
+    const value = getKey(prefs, key);
+    if (value === undefined) result.missing.push(key);
+    else if (!valid(key, value)) result.invalid.push(key);
+    else result.values[key] = value;
+  }
+  out(result);
+} else if (cmd === 'set') {
+  const [key, raw] = args;
+  if (!KEYS.includes(key) || raw === undefined) die(1, `usage: set <key> '<json>' with key one of ${KEYS.join(', ')}`);
+  let value;
+  try { value = JSON.parse(raw); } catch (e) { die(1, `the value isn't valid JSON: ${e.message}`); }
+  if (!valid(key, value)) {
+    const shape = MODEL_KEYS.includes(key) ? '{"provider","model","level"}'
+      : LIST_KEYS.includes(key) ? 'a non-empty list of {"provider","model","level"}' : 'a whole number from 1 to 5';
+    die(1, `${key} must be ${shape}`);
+  }
+  mkdirSync(dir, { recursive: true });
+  withLock(() => {
+    const prefs = current(); // re-read inside the lock
+    prefs.version = VERSION;
+    setKey(prefs, key, value);
+    for (const k of KEYS) { const v = getKey(prefs, k); if (v !== undefined && !valid(k, v)) die(2, `the saved ${k} is invalid; fix ${file} first`); }
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(prefs, null, 2) + '\n', { mode: 0o600 });
+    renameSync(tmp, file);
+  });
+  out({ saved: key, file });
+} else {
+  die(1, 'usage: prefs.mjs path | show | get <key>… | set <key> <json>');
+}

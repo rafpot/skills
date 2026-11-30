@@ -4,6 +4,13 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **navigator** (new): runs a wayfinder map end to end. It charts the map from an idea or picks up an existing one, starts one session per ticket (peer threads for tickets that need you, 🚷 background subagents for research and agent tasks) on your chosen models, collects their reports, and is the only writer of the map.
+- **preferences** (new): one place for which model does what (orchestrate, build, review, design, research) and how many builders and sessions run at once. Suggested options appear as clickable choices. Saved in `~/.config/rafpot-skills/preferences.json` through a small tested helper; your choices from `settings.json` are imported once, and that file is left untouched so older installs keep working.
+- **design-in-paper** (new): how design work is done in Paper. The thread you talk to handles the link, the connection and the open file and runs pick-design; a drawing worker on your design model draws on its own page and returns a deck.
+- **build-tickets**: models come from preferences; tickets labelled `paper` go to a design worker and are done when you approve the design, with no code review.
+- **outside-review**: reviewers come from preferences; findings files are named by model and level.
+- `SETTINGS.md` is gone (replaced by preferences). `/outside-review setup` and `/build-tickets setup` still work.
+
 ## 1.1.0 (2026-11-29)
 
 - **build-tickets**: asks on first run how many builder subagents may run at once (1–5, suggested 5) and saves it as `maxBuilders` in `~/.config/rafpot-skills/settings.json`. `/build-tickets setup` changes it; `/build-tickets builders <n>` overrides it for one run. Existing settings files without it get the question once.

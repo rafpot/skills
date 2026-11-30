@@ -1,25 +1,26 @@
 ---
 name: build-tickets
-description: Build a planned ticket graph with parallel builder subagents (you choose how many, 1–5). Each builds its ticket test-first, reviews it, and gets an outside-review. Needs T3 Code.
+description: Build a planned ticket graph with parallel builder subagents (you choose how many, 1–5). Each builds its ticket test-first, reviews it, and gets an outside-review; tickets labelled `paper` are drawn in Paper instead. Needs T3 Code.
 disable-model-invocation: true
-argument-hint: "[setup | tickets … | builders <n> | builder <model> <level> | reviewers <model> <level>, …]"
+argument-hint: "[setup | tickets … | builders <n> | builder|design|orchestrate <model> <level> | reviewers <model> <level>, …]"
 ---
 
 # Build tickets
 
 Orchestrate the implementation of a planned spec or ticket graph from this main thread. You coordinate the task graph, dispatch builder subagents, integrate finished branches, resolve steer decisions with the user, and verify the integrated result. Leave the ticket coding to the builders.
 
-This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`), the `outside-review` skill from the same package, and four skills from [Matt Pocock's skills](https://github.com/mattpocock/skills): `tdd`, `code-review`, `grilling` and `domain-modeling`.
+This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`), the `outside-review` and `preferences` skills from the same package (plus `design-in-paper` and `pick-design` for `paper` tickets), and four skills from [Matt Pocock's skills](https://github.com/mattpocock/skills): `tdd`, `code-review`, `grilling` and `domain-modeling`.
 
 ## Arguments
 
 Any mix of these, in any order:
 
-- `setup`: re-open the picker (number of builders, builder model, reviewers) and save the choice;
+- `setup`: change the saved builders-at-once, build model, review models, design model and orchestrate model with `preferences` (its Edit role), then continue;
 - **tickets**: ticket numbers or paths, to build only that subset of the graph;
 - **`builders <n>`**: how many builders may run at once, for this run only, for example `builders 2`;
 - **`builder <model> <level>`**: the builder model for this run only, for example `builder opus 5.5 high`;
-- **`reviewers <model> <level>, …`**: the reviewers for this run only, for example `reviewers 6.2 sol xhigh, gemini 4 neon high`.
+- **`reviewers <model> <level>, …`**: the reviewers for this run only, for example `reviewers 6.2 sol xhigh, gemini 4 neon high`;
+- **`design <model> <level>`** and **`orchestrate <model> <level>`**: the design model, or the model this thread is checked against, for this run only.
 
 Settings typed here are never saved. If an argument is ambiguous, ask once before starting.
 
@@ -28,7 +29,8 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
 - **One builder per ticket, at most `maxBuilders` running at once.** `maxBuilders` is the user's saved setting (1–5) or this run's `builders <n>`; step 1 resolves it. More builders finish sooner but slow the machine down.
 - **Task graph, scheduled autonomously.** Respect `Blocked by` edges and work the unblocked **frontier**. Choose the execution order and batching yourself, without asking the user. Prioritise tickets on the critical path (the ones that unblock the most downstream work), and group low-overlap tickets together when more than `maxBuilders` are ready.
 - **Sparse context pointers.** Pass builders pointers to the spec, ticket, ADRs, research notes and relevant commits rather than duplicating prose.
-- **Recommended orchestrator:** Claude Fable 5.2 at `high`, the author's choice, running this main thread. A skill can't choose its own thread's model, so step 1 checks it.
+- **The orchestrator:** this main thread should run on the user's `orchestrate` model from `preferences`. A skill can't choose its own thread's model, so step 1 checks it.
+- **Two kinds of ticket.** A ticket with the label `paper` (or a `Labels:` line containing `paper` in a local ticket file) is a **design ticket**: it is drawn in Paper, not coded (step 4b). Every other ticket is a **code ticket** (step 4a). Nothing else, not the words "design" or "prototype", makes a ticket a design ticket.
 
 ## Process
 
@@ -36,25 +38,23 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
 
 Do all of this before any builder starts.
 
-1. **The orchestrator notice.** Call `orchestrator_capabilities` and read `inheritedModel` and `inheritedOptions`. If this thread isn't on `claude-fable-5-2` at `high`, your **first output is this warning, as its own message, before anything else**:
-
-   > ⚠️ **build-tickets is designed to run from Claude Fable 5.2 (High). This thread is on `<model>` (`<level>`).** Builders and reviews will still work. For the recommended setup, stop and restart this in a Fable 5.2 (High) thread.
-
-   Then continue. Don't stop or ask.
-2. **Find outside-review.** Look for the folder containing its `SKILL.md`, `SETTINGS.md` and `BRIEF-TEMPLATE.md`, in this order:
+1. **Resolve the settings.** Get `orchestrate`, `build`, `review` and `maxBuilders` from `preferences` (plus `design` if any ticket is labelled `paper`); values typed in the arguments override them for this run. For any key still missing, use `preferences` in its Edit role now; this is the thread the user talks to, and builders never ask. Turn each model into a `delegate_task` target as `preferences` describes. Each target must be available.
+2. **The orchestrator check.** Call `orchestrator_capabilities`. If this thread isn't on the `orchestrate` model, show the warning from `preferences` as its own message, then carry on. Don't stop or ask.
+3. **Find outside-review.** Look for the folder containing its `SKILL.md` and `BRIEF-TEMPLATE.md`, in this order:
    - `../outside-review/` beside this skill's folder;
    - `.claude/skills/outside-review/` and `.agents/skills/outside-review/` in the project;
    - `~/.claude/skills/outside-review/` and `~/.agents/skills/outside-review/`;
    - the `outside-review` folder of the installed `rafpot-skills` plugin.
 
    Record its **absolute** path. If it's missing, stop: "build-tickets needs outside-review from the same package. Install it too."
-3. **Resolve the settings.** Follow `SETTINGS.md` from that folder for the `maxBuilders`, `builder` and `reviewers` settings, with this skill's arguments. The result is how many builders may run at once, one builder target, and one or more reviewer targets, each checked as available.
 4. **Check Matt's skills.** Your skill list must show `tdd`, `code-review`, `grilling` and `domain-modeling`.
    - Prefer the plugin-namespaced names (`mattpocock-skills:tdd` and so on) when they're listed.
    - Claude Code has a built-in `/code-review` that is a different skill. Use `code-review` only if it is Matt's: its description mentions reviewing along the two axes, Standards and Spec.
    - Record the exact names to call. If any is missing, stop and tell the user to install Matt Pocock's skills (`npx skills add mattpocock/skills`, or his plugin).
 
-**Done when:** the orchestrator check is shown if needed, outside-review's absolute path is known, `maxBuilders` is set, the builder and reviewer targets are resolved and available, and Matt's skill names are recorded.
+5. **Design tickets only.** If any ticket is labelled `paper`, do design-in-paper's parent steps 1 to 3 now: get the Paper link, check the connection, and check the right file is open.
+
+**Done when:** the settings are resolved and available, the orchestrator check is shown if needed, outside-review's absolute path is known, Matt's skill names are recorded, and, for `paper` tickets, Paper is connected to the right file.
 
 ### 2. Map the frontier and pin the branch
 
@@ -65,16 +65,14 @@ Do all of this before any builder starts.
 
 ### 3. Dispatch frontier builders (at most `maxBuilders` active)
 
-For each unblocked ticket, up to `maxBuilders - active_builders`, call `delegate_task` with:
+For each unblocked ticket, up to `maxBuilders - active_builders` (design workers count too), call `delegate_task`:
 
-- `target`: the resolved builder target;
-- `mode: "async"`, `isolation: "worktree"`, `runtimeMode: "full-access"`;
-- `title`: `Ticket <id>: <ticket title>`;
-- `task`: the **builder brief** below, filled in with exact pointers for this ticket.
+- **Code ticket:** `target` the build model; `mode: "async"`, `isolation: "worktree"`, `runtimeMode: "full-access"`; `title` `Ticket <id>: <ticket title>`; `task` the **builder brief** in step 4a.
+- **Design ticket** (`paper`): `target` the design model; `mode: "async"`, `isolation: "shared"` (it draws in Paper and changes no code); `title` `Design <id>: <ticket title>`; `task` the **design brief** in step 4b.
 
 Post a short status update naming the launched tickets, with each child thread's `link` verbatim, and end the turn to wait for completions.
 
-### 4. Builder brief (the contract sent to every builder)
+### 4a. Builder brief (code tickets)
 
 Builders start with no history from this thread, so the brief must carry everything:
 
@@ -82,9 +80,9 @@ Builders start with no history from this thread, so the brief must carry everyth
   - the ticket identifier or path, the spec or plan path, the integration branch name and the ticket's **base SHA**;
   - the key docs: `AGENTS.md`, `CONTEXT.md`, ADRs, research notes;
   - any decisions made in this thread that aren't written in the ticket yet.
-- **Resolved models:** the reviewer targets from step 1, written as the run's typed reviewers (model and level), so the builder's outside-review uses exactly these, never prompts, and never writes the settings file.
+- **Resolved models:** the review models from step 1, written as the run's typed reviewers (model and level), so the builder's outside-review uses exactly these. A builder never asks the user and never changes preferences; if anything is missing it reports a blocker.
 - **Skill names:** the exact names recorded in step 1 for `tdd` and `code-review`.
-- **Outside-review files:** the absolute paths to `SKILL.md`, `SETTINGS.md`, `BRIEF-TEMPLATE.md` and `example-findings.md` in outside-review's folder.
+- **Outside-review files:** the absolute paths to `SKILL.md`, `BRIEF-TEMPLATE.md` and `example-findings.md` in outside-review's folder.
 - **Authorisation:** state plainly that the builder is authorised, and required, to spawn subagents and delegates for its code review and its outside reviews.
 - **The required workflow, in exactly this order:**
   1. **Build test-first.** Call the Skill tool with the recorded `tdd` name and follow it for this ticket. Take the seams to test from the ticket and spec, and don't pause to confirm them with the user; a builder never asks the user anything. Typecheck and run single test files regularly, and run the full test suite once at the end.
@@ -102,9 +100,23 @@ Builders start with no history from this thread, so the brief must carry everyth
      - the finding count per reviewer;
      - any open **Steer** findings.
 
+### 4b. Design brief (`paper` tickets)
+
+The design worker follows `design-in-paper` in its **worker** role. Give it:
+
+- the ticket identifier or path, the spec, and any decisions from this thread;
+- the Paper link, and its page name (`<ticket id> · <short title>`);
+- the question the ticket answers and how many options to draw (2–4), or, if the ticket only asks for one finished design, what it must show;
+- what's already approved and where (artboards to duplicate);
+- the rule: never ask the user, never run `review.mjs`; return `{ pageName, pageUrl, deckPath, artboards }` or a blocker.
+
+There is no worktree, commit, `code-review` or `outside-review` for a design ticket.
+
 ### 5. Integrate completions, handle steers, advance the frontier
 
-As each builder completes:
+**A design worker** completes with a deck (or a blocker). Do design-in-paper's parent steps 5 and 6: tell the user which Paper page to open, run `pick-design` with them, and send picks and notes to a new worker round if anything needs redrawing. The ticket is **done when the user approves** a design; record the approved artboards and the page link on the ticket, mark it complete, and advance as in point 4 below. A blocker (no link, wrong file open) is fixed here with the user, then the worker is re-dispatched.
+
+As each **code builder** completes:
 
 1. **Read** its final report in full.
 2. **Merge** its branch into the integration branch, by fast-forward or merge commit.
@@ -114,14 +126,15 @@ As each builder completes:
    - Call the Skill tool twice, first for the recorded `grilling` name, then for `domain-modeling`.
    - Each question names the finding and your recommended direction.
    - Once the user decides, apply the decisions on the integration branch: directly if trivial, or through a focused builder. Do this before unlocking tickets that depend on that decision.
-4. **Advance.** Mark the ticket complete in the tracker or local ticket file, recompute the unblocked frontier, and dispatch new builders straight away, keeping no more than `maxBuilders` active. End the turn whenever builders are still running.
+4. **Advance.** Mark the ticket complete in the tracker or local ticket file, recompute the unblocked frontier, and dispatch new builders and design workers straight away, keeping no more than `maxBuilders` active. End the turn whenever builders are still running.
 
 ### 6. Final verification and summary
 
-Once every ticket in the graph is merged and every steer decision is resolved:
+Once every code ticket is merged, every design ticket approved, and every steer decision resolved:
 
 1. Run the repo's full check suite (typecheck, lint, tests, build) once on the integration branch.
 2. Confirm no builder worktrees are left over (`git worktree list`).
 3. Report to the user:
-   - one line per ticket: the ticket name, the builder thread `link` verbatim, the commits merged, and a summary of its outside review (finding counts per reviewer, and how many were fixed, left, declined and steered);
+   - one line per code ticket: the ticket name, the builder thread `link` verbatim, the commits merged, and a summary of its outside review (finding counts per reviewer, and how many were fixed, left, declined and steered);
+   - one line per design ticket: the ticket name, the worker thread `link`, the Paper page, and the approved artboards;
    - the integration branch name, its `HEAD` SHA, and the final check counts.

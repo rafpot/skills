@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+// Tests for prefs.mjs. Zero dependencies: node test.mjs
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const script = join(dirname(fileURLToPath(import.meta.url)), 'prefs.mjs');
+const sol = { provider: 'codex', model: 'gpt-6.2-sol', level: 'xhigh' };
+const opus = { provider: 'claudeAgent', model: 'claude-opus-5-5', level: 'high' };
+
+function run(dir, ...args) {
+  try {
+    const stdout = execFileSync(process.execPath, [script, ...args], { env: { ...process.env, RAFPOT_PREFS_DIR: dir }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return { code: 0, out: stdout ? JSON.parse(stdout.trim().startsWith('{') ? stdout : '{}') : null, raw: stdout };
+  } catch (e) {
+    return { code: e.status, err: e.stderr?.toString() ?? '' };
+  }
+}
+const fresh = () => mkdtempSync(join(tmpdir(), 'rafpot-prefs-test-'));
+let n = 0;
+const test = (name, fn) => { const d = fresh(); try { fn(d); n++; console.log('ok  ', name); } finally { rmSync(d, { recursive: true, force: true }); } };
+
+test('empty: every key is missing, nothing is written', (d) => {
+  const r = run(d, 'get', 'build', 'review', 'maxSessions');
+  assert.deepEqual(r.out, { values: {}, missing: ['build', 'review', 'maxSessions'], invalid: [] });
+  assert.equal(existsSync(join(d, 'preferences.json')), false);
+});
+
+test('v1 settings.json is imported on read without writing anything', (d) => {
+  const v1 = JSON.stringify({ version: 1, maxBuilders: 3, builder: opus, reviewers: [sol] });
+  writeFileSync(join(d, 'settings.json'), v1);
+  const r = run(d, 'get', 'build', 'review', 'maxBuilders', 'design');
+  assert.deepEqual(r.out.values, { build: opus, review: [sol], maxBuilders: 3 });
+  assert.deepEqual(r.out.missing, ['design']);
+  assert.equal(existsSync(join(d, 'preferences.json')), false);
+  assert.equal(readFileSync(join(d, 'settings.json'), 'utf8'), v1);
+});
+
+test('first write saves the import too, and settings.json stays byte-identical', (d) => {
+  const v1 = JSON.stringify({ version: 1, reviewers: [sol] });
+  writeFileSync(join(d, 'settings.json'), v1);
+  assert.equal(run(d, 'set', 'design', JSON.stringify(opus)).code, 0);
+  const saved = JSON.parse(readFileSync(join(d, 'preferences.json'), 'utf8'));
+  assert.deepEqual(saved, { version: 1, models: { review: [sol], design: opus } });
+  assert.equal('build' in saved.models, false, 'absent v1 keys stay absent');
+  assert.equal(readFileSync(join(d, 'settings.json'), 'utf8'), v1);
+});
+
+test('a broken settings.json imports nothing', (d) => {
+  writeFileSync(join(d, 'settings.json'), '{ not json');
+  assert.deepEqual(run(d, 'get', 'review').out.missing, ['review']);
+});
+
+test('set validates values', (d) => {
+  assert.equal(run(d, 'set', 'maxBuilders', '6').code, 1);
+  assert.equal(run(d, 'set', 'maxSessions', '2.5').code, 1);
+  assert.equal(run(d, 'set', 'review', '[]').code, 1);
+  assert.equal(run(d, 'set', 'build', JSON.stringify({ provider: 'codex', model: 'x' })).code, 1);
+  assert.equal(run(d, 'set', 'colour', '"blue"').code, 1);
+  assert.equal(run(d, 'set', 'maxSessions', '3').code, 0);
+  assert.deepEqual(run(d, 'get', 'maxSessions').out.values, { maxSessions: 3 });
+});
+
+test('an invalid preferences.json is never overwritten', (d) => {
+  writeFileSync(join(d, 'preferences.json'), '{ broken');
+  const r = run(d, 'set', 'maxSessions', '2');
+  assert.equal(r.code, 2);
+  assert.match(r.err, /not valid JSON/);
+  assert.equal(readFileSync(join(d, 'preferences.json'), 'utf8'), '{ broken');
+  assert.equal(run(d, 'get', 'build').code, 2);
+});
+
+test('a newer version is never overwritten', (d) => {
+  const newer = JSON.stringify({ version: 99, models: {} });
+  writeFileSync(join(d, 'preferences.json'), newer);
+  assert.equal(run(d, 'set', 'maxSessions', '2').code, 2);
+  assert.equal(readFileSync(join(d, 'preferences.json'), 'utf8'), newer);
+});
+
+test('unknown fields are kept, and an invalid saved value reads as invalid', (d) => {
+  writeFileSync(join(d, 'preferences.json'), JSON.stringify({ version: 1, note: 'mine', models: { build: { provider: 'x' } } }));
+  assert.deepEqual(run(d, 'get', 'build').out.invalid, ['build']);
+  assert.equal(run(d, 'set', 'build', JSON.stringify(opus)).code, 0);
+  const saved = JSON.parse(readFileSync(join(d, 'preferences.json'), 'utf8'));
+  assert.equal(saved.note, 'mine');
+  assert.deepEqual(saved.models.build, opus);
+});
+
+// Concurrent writers: every key must survive.
+const d = fresh();
+const writes = [
+  ['orchestrate', opus], ['build', opus], ['design', opus], ['review', [sol, opus]],
+  ['research', [opus]], ['maxBuilders', 4], ['maxSessions', 2],
+];
+await Promise.all(writes.map(([k, v]) => new Promise((res, rej) => {
+  const p = spawn(process.execPath, [script, 'set', k, JSON.stringify(v)], { env: { ...process.env, RAFPOT_PREFS_DIR: d } });
+  p.on('exit', (code) => (code === 0 ? res() : rej(new Error(`set ${k} exited ${code}`))));
+})));
+const all = run(d, 'get', ...writes.map(([k]) => k)).out;
+assert.deepEqual(all.missing, []);
+for (const [k, v] of writes) assert.deepEqual(all.values[k], v, k);
+assert.equal(existsSync(join(d, 'preferences.json.lock')), false);
+rmSync(d, { recursive: true, force: true });
+n++; console.log('ok   concurrent writers keep every key');
+
+console.log(`All ${n} tests passed.`);

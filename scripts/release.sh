@@ -41,6 +41,7 @@ echo "Releasing $CURRENT -> $NEXT"
 
 node scripts/check.mjs >/dev/null || { node scripts/check.mjs; exit 1; } # check passes against the old version first
 node skills/pick-design/test.mjs >/dev/null
+node skills/preferences/test.mjs >/dev/null
 
 node -e '
   const fs = require("fs"); const [next, date] = process.argv.slice(1);

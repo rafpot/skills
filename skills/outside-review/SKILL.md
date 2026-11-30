@@ -1,19 +1,25 @@
 ---
 name: outside-review
-description: Brief one or more outside models (by default GPT-6.2 Sol) on the work just built in this chat, have each review it independently, then act on their combined findings. Needs T3 Code.
+description: Brief one or more outside models (your review models from preferences) on the work just built in this chat, have each review it independently, then act on their combined findings. Needs T3 Code.
 disable-model-invocation: true
 argument-hint: "[setup | <model> <level>, …]"
 ---
 
 An outside review of the work this chat just built, usually the last ticket or feature. You write one **brief**. Each chosen reviewer reviews against it independently and writes its own **findings** file. You then sort every finding from every file and fix the **material** ones. The brief carries what only this chat knows: what was decided, what was retired, and where the risk sits.
 
-This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`). The files it uses sit beside this `SKILL.md`: `SETTINGS.md`, `BRIEF-TEMPLATE.md` and `example-findings.md`.
+This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`) and the `preferences` skill from the same package. The files it uses sit beside this `SKILL.md`: `BRIEF-TEMPLATE.md` and `example-findings.md`.
 
 ## 0. Resolve the reviewers
 
-Follow [SETTINGS.md](SETTINGS.md) for the `reviewers` setting. The arguments to this skill are `setup`, a list of reviewer models with levels, or nothing. The result is one or more reviewers, each with a model, a level and a resolved provider instance.
+The arguments to this skill are `setup`, a list of reviewer models with levels (for this run only, never saved), or nothing.
 
-Each reviewer gets a **slug**, its model id (for example `gpt-6.2-sol`), which names its findings file and prefixes its finding IDs.
+- **Reviewers were given** (typed with the command, or written into a builder's brief): use exactly those.
+- **`setup`:** change the saved `review` models with `preferences` (its Edit role), then use them.
+- **Otherwise:** get `review` from `preferences` (its Lookup role). If it's missing and the user is talking to this thread, fill it with `preferences`' Edit role. If you're a builder or any thread the user isn't talking to, never ask: report a blocker instead.
+
+Turn each reviewer into a `delegate_task` target as `preferences` describes, and check each is available. The result is one or more reviewers, each with a model, a level and a resolved provider instance.
+
+Each reviewer gets a **slug**, its model id and level (for example `gpt-6.2-sol-xhigh`), which names its findings file and prefixes its finding IDs.
 
 ## Material
 

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Preferences"
+  short_description: "See or change which models and limits this package's skills use"

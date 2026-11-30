@@ -1,0 +1,5 @@
+interface:
+  display_name: "Navigator"
+  short_description: "Run a wayfinder map end to end with parallel sessions on your chosen models"
+policy:
+  allow_implicit_invocation: false

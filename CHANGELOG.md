@@ -5,6 +5,7 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 ## Unreleased
 
 - **navigator**: when the thread isn't on your orchestrate model, it now stops before starting anything. Switch the thread's model and say **resume**, or just say **resume** to carry on with the current one. (build-tickets still warns and carries on.)
+- **navigator**: every session it opens is told to load `design-in-paper` before drawing anything, and gets the Paper link and its own page, so a conversation that turns visual can draw straight away.
 
 ## 1.3.0 (2026-11-30)
 

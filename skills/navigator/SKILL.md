@@ -52,7 +52,7 @@ Load the map: its Destination, Notes, Decisions so far, Not yet specified and Ou
 
 When you're unsure whether a ticket needs the user, run it as a peer thread. The 🚷 sign marks work that doesn't need the user.
 
-**Design tickets and the Paper link.** Use the link in the map's Notes. If there's none, ask the user once and add it to the Notes (step 6 explains how navigator writes the map). Do design-in-paper's parent steps 2 and 3 (the connection and the open file) before starting the first design session.
+**Design tickets and the Paper link.** Use the link in the map's Notes. If there's none, ask the user once before the first design session and add it to the Notes (step 6 explains how navigator writes the map). Do design-in-paper's parent steps 2 and 3 (the connection and the open file) before starting the first design session. Every peer session's brief carries the link and its own page name, design ticket or not, because any conversation can turn visual.
 
 ## 4. Dispatch, up to the limit
 
@@ -70,8 +70,8 @@ When you're unsure whether a ticket needs the user, run it as a peer thread. The
 >
 > 1. **You talk with the user in this thread.** Never answer their side for them.
 > 2. **Already decided and relevant:** <decisions with links>. **Read:** <docs, tickets, CONTEXT.md terms>.
-> 3. **Models.** You stay on `<orchestrate model>`. Drawing goes to a subagent on `<design model, level>` following design-in-paper, with you in its parent role. Other subagent work goes to `<build model, level>`. Follow any model the user names.
-> 4. **Paper (design only).** The file is <link>. Draw on your own page, "<page name>", and always tell the user which page to open.
+> 3. **Models.** You stay on `<orchestrate model>`. Drawing goes to a subagent on `<design model, level>`. Other subagent work goes to `<build model, level>`. Follow any model the user names.
+> 4. **Drawing.** If anything needs drawing, in this ticket or because the conversation turns visual, call the Skill tool for `design-in-paper` (or `rafpot-skills:design-in-paper` when your skill list shows that name) before drawing, and follow its Parent section. The Paper file is <link | "not set yet: ask the user for it, and put it in your report so the navigator thread adds it to the map">. Draw on your own page, "<page name>", and always tell the user which page to open.
 > 5. **Shared checkout.** Other sessions may be working in this checkout. Commit only the files you changed, and don't switch branches.
 > 6. **The map.** Do **not** edit the map yourself. Post your resolution comment and close the ticket as wayfinder says. Then put any map changes in your report instead: the Decisions-so-far line, new tickets and their blockers, fog to graduate, and anything to rule out of scope. The navigator thread applies them.
 > 7. **Reporting.** When the ticket is closed, send **one** message to the navigator thread with `t3_thread_send` (threadId `<this thread's id>`, environmentId `<this environment's id>`). It holds:

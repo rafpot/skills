@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **navigator**: when the thread isn't on your orchestrate model, it now stops before starting anything. Switch the thread's model and say **resume**, or just say **resume** to carry on with the current one. (build-tickets still warns and carries on.)
+
 ## 1.3.0 (2026-11-30)
 
 - **research-panel** (new): research one problem with several models at once. Your thread starts a panel subagent, which sends the same brief to every model in your `research` list, merges their findings (agreements, conflicts checked against the sources, open questions) into `summary.md`, and reports one answer. Ask for one with `/research-panel <question>`, or let a thread start one by itself when a question it can't yet answer needs real investigation. One panel per problem.

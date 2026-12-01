@@ -233,7 +233,7 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
   /navigator <map> sessions 2 design gemini 4 neon high
   /research-panel lead opus 5.5 high, models sol 6.2 xhigh, neon 4 high: why is PDF reading slow?
   ```
-- **Your thread's own model:** a skill can't switch the model of the thread you run it in. navigator and build-tickets compare it with your orchestrate choice and show a clear warning if they differ.
+- **Your thread's own model:** a skill can't switch the model of the thread you run it in. navigator and build-tickets compare it with your orchestrate choice. If they differ, navigator stops before starting anything: switch the thread's model and say **resume**, or just say **resume** to carry on. build-tickets shows a clear warning and carries on.
 - **Unavailable models:** if a chosen model isn't available, the skill stops and tells you. It never quietly swaps in another model.
 
 **The setup I use:**

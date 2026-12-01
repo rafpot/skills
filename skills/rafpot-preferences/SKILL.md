@@ -96,6 +96,6 @@ They take precedence over saved values. A typed model with no level gets the lev
 
 ## The orchestrate model
 
-A skill can't choose the model of the thread it runs in. When `orchestrate` is known, `navigator` and `build-tickets` compare it with the current thread's model (`inheritedModel` and the effort in `inheritedOptions` from `orchestrator_capabilities`). If they differ, the skill's next output is one loud warning, as its own message, and then it carries on:
+A skill can't choose the model of the thread it runs in. When `orchestrate` is known, `navigator` and `build-tickets` compare it with the current thread's model (`inheritedModel` and the effort in `inheritedOptions` from `orchestrator_capabilities`). If they differ, `build-tickets`' next output is one loud warning, as its own message, and then it carries on. `navigator` stops instead and waits for the user to say resume (its preflight step 2).
 
 > ⚠️ **This skill is set to run from `<orchestrate model>` (`<level>`), and this thread is on `<model>` (`<level>`).** Everything still works. For your chosen setup, restart this in a thread on that model, or change it with `/rafpot-preferences orchestrate …`.

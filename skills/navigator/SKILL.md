@@ -19,7 +19,11 @@ Navigator runs a [wayfinder](https://github.com/mattpocock/skills) map from this
 ## 1. Preflight
 
 1. **Settings.** Get `orchestrate`, `build`, `design`, `research`, `researchOrchestrateAuto` and `maxSessions` from `rafpot-preferences`. Values typed after the command override them for this run (see `rafpot-preferences`, "Per-run overrides"). For any key still missing, use `rafpot-preferences` in its Edit role now, before anything is dispatched; this thread is the one the user talks to. Turn each model into a target as `rafpot-preferences` describes, so both the `delegate_task` and the `t3_thread_launch` shapes are ready.
-2. **The orchestrator check.** Call `orchestrator_capabilities`. If this thread isn't on the `orchestrate` model, show the warning from `rafpot-preferences` as its own message, then carry on.
+2. **The orchestrator check.** Call `orchestrator_capabilities` and compare this thread's model and level with `orchestrate`. If they differ, **stop**: start nothing, and post this as its own message, then end the turn:
+
+   > ⚠️ **navigator is set to run from `<orchestrate model>` (`<level>`), and this thread is on `<model>` (`<level>`).** I've stopped before starting anything. Either switch this thread to `<orchestrate model>` (`<level>`) and say **resume**, or just say **resume** to carry on with `<model>`. To change the setting itself: `/rafpot-preferences orchestrate …`.
+
+   When the user says resume, call `orchestrator_capabilities` again, name the model this thread is now on in one line, and continue from step 3 whichever it is. Ask only once per run.
 3. **Find wayfinder.** `wayfinder` can only be started by the user, so read its file instead. Look for `wayfinder/SKILL.md` in these places, in order, and record the absolute path:
    - `.claude/skills/wayfinder/` and `.agents/skills/wayfinder/` in the project;
    - `~/.claude/skills/wayfinder/` and `~/.agents/skills/wayfinder/`;

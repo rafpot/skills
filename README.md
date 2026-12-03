@@ -216,7 +216,7 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 
 ### rafpot-reload: pick up changed preferences mid-run
 
-**What it does.** Re-reads your saved `rafpot-preferences` inside an already-running thread (`navigator`, `build-tickets`, `outside-review`, `research-panel`, `design-in-paper`, or a plain chat), validates the new models, and adjusts active work: upcoming dispatches use the new models and limits, an increased concurrency cap dispatches waiting work right away, in-flight workers stay running unless you ask to stop them, and any orchestrator-model mismatch is noted in one line.
+**What it does.** Re-reads your saved `rafpot-preferences` inside an already-running thread (`navigator`, `build-tickets`, `outside-review`, `research-panel`, `design-in-paper`, or a plain chat), validates the new models, and adjusts active work without losing progress: switches this thread and idle peer sessions in place via `t3_thread_configure`, safely pauses running subagents/peers to switch their model and resume, updates downstream models mid-flight, and adjusts concurrency limits for upcoming dispatches.
 
 **Start:** tell the thread you changed your preferences, or run `/rafpot-reload`.
 

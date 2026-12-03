@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.4.3 (2026-12-03)
+
 - **rafpot-reload**: now also updates active peer threads, running subagents, and the orchestrator thread itself in place via `t3_thread_configure` and `t3_thread_send` without losing work—idle peers switch silently, running workers pause at a safe point (committing WIP) before switching models and resuming, and downstream model changes (such as `review` or `design`) are steered mid-flight.
 
 ## 1.4.2 (2026-12-03)

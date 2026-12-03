@@ -1,0 +1,5 @@
+interface:
+  display_name: "Rafpot Update"
+  short_description: "Update installed rafpot skills to the latest version"
+policy:
+  allow_implicit_invocation: false

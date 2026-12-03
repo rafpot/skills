@@ -1,0 +1,35 @@
+---
+name: rafpot-update
+description: Update installed rafpot skills (github.com/rafpot/skills) to the latest version across Claude Code, Codex, and skills.sh, and clean up retired skills.
+disable-model-invocation: true
+---
+
+Update the user's installed `rafpot/skills` (`github.com/rafpot/skills`) to the latest version. Work through these steps in order.
+
+1. **Fetch the latest manifest.**
+   - Read `https://raw.githubusercontent.com/rafpot/skills/main/.claude-plugin/plugin.json`. Its `version` is the latest version and its `skills` list names every current skill.
+   - Read the `## Retired skills` section of `https://raw.githubusercontent.com/rafpot/skills/main/skills/rafpot-update/SKILL.md` so even an older installed copy catches skills retired in newer releases. Fall back to the `## Retired skills` list at the bottom of this file if it cannot be fetched.
+
+2. **Inspect installed routes.** Run each check below and record every route that has `rafpot/skills` installed (a missing command simply means that route is unused):
+   - **Claude Code plugin:** `claude plugin list --json` — look for `"rafpot-skills@rafpot"` and its version.
+   - **Codex plugin:** `codex plugin list --json` — look for `"rafpot-skills"` under `"installed"` and its version.
+   - **skills.sh:** `npx -y skills ls -g --json` (global) and `npx -y skills ls --json` (this project) — look for skills whose `"source"` is `"rafpot/skills"`.
+   - **Local clone:** skills from step 1 that appear with no `"source"`, such as symlinks into a git checkout. Leave them untouched and note the clone path so the user can run `git pull` there.
+
+   If every installed route already matches the latest version with every current skill present and zero retired `rafpot/skills` skills left, report that and stop.
+
+   Otherwise, show the user what was found (installed routes, current vs. latest version, any retired skills to remove) and the exact commands you are about to run. Wait for their go-ahead before step 3.
+
+3. **Update each installed route.**
+   - **Claude Code:** `claude plugin marketplace update rafpot`, then `claude plugin update rafpot-skills@rafpot`.
+   - **Codex:** `codex plugin marketplace upgrade rafpot`. If `codex plugin list --json` still shows an older version, run `codex plugin add rafpot-skills@rafpot`.
+   - **skills.sh** (in each scope where `rafpot/skills` was found; pass `-g` for global): run `npx -y skills add rafpot/skills --skill '*' -y` (with `-g` if global). Then remove any skill that appears in both the retired list and that scope with `"source": "rafpot/skills"`, using `npx -y skills remove <name> -y` (with `-g` if global). Remove only entries whose `"source"` is `"rafpot/skills"`.
+   - Leave `~/.config/rafpot-skills/preferences.json` untouched; saved choices carry over automatically.
+
+4. **Verify.** Re-run the step 2 checks for every updated route. This step is complete only when every updated route reports the latest version and every current skill, and zero retired `rafpot/skills` skills remain.
+
+5. **Report.** Summarize what was updated where, the new version, and any local clone left for `git pull`. Tell the user to restart Claude Code or Codex, and to start new threads in T3 Code, so the update loads. If the Claude Code plugin is installed, remind them once that auto-update can be enabled under `/plugin` → **Marketplaces** → `rafpot` → enable auto-update.
+
+## Retired skills
+
+- `preferences` (renamed to `rafpot-preferences` in 1.3.0)

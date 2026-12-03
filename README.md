@@ -1,6 +1,6 @@
 # rafpot skills
 
-Eight agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, and show progress at a glance, and one place sets which model does each job. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
+Nine agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, set which model does each job, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
 
 [![Watch the 2-minute tour](docs/tour-thumbnail.png)](https://player.mediadelivery.net/play/826626/ecdbab97-d89a-428a-95d7-8e3bed6b0322)
 
@@ -17,6 +17,7 @@ Eight agent skills I use every day. They plan big work, build planned tickets wi
 | Have options drawn and choose between them | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
 | See how far along the work is | **progress-report** | `/progress-report` | [▶ 1:41](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a) |
 | See or change which model does what | **rafpot-preferences** | `/rafpot-preferences` | [▶ 2:25](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) |
+| Update rafpot skills to the latest version | **rafpot-update** | `/rafpot-update` | |
 
 ## Install
 
@@ -64,7 +65,7 @@ npx skills add mattpocock/skills
 | Codex | `codex plugin marketplace upgrade rafpot`, then restart Codex |
 | skills.sh | `npx skills update`. A version that adds or renames skills needs `npx skills add rafpot/skills` again (add `-g` if you installed globally); the CHANGELOG says when |
 
-**Or let your agent do it.** Paste [the update prompt](docs/update-prompt.md) into T3 Code or any coding agent. It works out how you installed, updates that, removes renamed skills, and tells you when to restart. Every release's notes include it too.
+**Or let your agent do it.** Run `/rafpot-update` in T3 Code, Claude Code or Codex. It checks how you installed, shows what it found, updates each install route, removes any retired rafpot skills, and tells you when to restart. (If you're updating from before 1.4.1 and don't have `/rafpot-update` yet, update once with the table above.)
 
 What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [releases page](https://github.com/rafpot/skills/releases).
 
@@ -211,6 +212,12 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 - `/rafpot-preferences` walks through everything;
 - `/rafpot-preferences show` prints what's saved;
 - `/rafpot-preferences review sol xhigh, neon high` changes one job directly.
+
+### rafpot-update: update rafpot skills
+
+**What it does.** Checks the latest release on GitHub, detects every route where `rafpot/skills` is installed (Claude Code plugin, Codex plugin, skills.sh global/project, or a local git clone), shows you what it found and what it will run, updates each installed route, removes any retired `rafpot/skills` skills, verifies the result, and leaves `~/.config/rafpot-skills/preferences.json` untouched.
+
+**Start:** `/rafpot-update`
 
 ## Choosing models
 

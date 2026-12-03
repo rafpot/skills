@@ -1,0 +1,3 @@
+interface:
+  display_name: "Rafpot Reload"
+  short_description: "Reload saved rafpot-preferences and adjust this thread's active work"

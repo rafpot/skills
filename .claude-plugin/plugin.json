@@ -23,6 +23,7 @@
     "./skills/outside-review",
     "./skills/research-panel",
     "./skills/rafpot-preferences",
+    "./skills/rafpot-reload",
     "./skills/rafpot-update",
     "./skills/design-in-paper",
     "./skills/pick-design",

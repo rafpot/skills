@@ -1,6 +1,6 @@
 # rafpot skills
 
-Nine agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, set which model does each job, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
+Ten agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, set and reload which model does each job, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
 
 [![Watch the 2-minute tour](docs/tour-thumbnail.png)](https://player.mediadelivery.net/play/826626/ecdbab97-d89a-428a-95d7-8e3bed6b0322)
 
@@ -17,6 +17,7 @@ Nine agent skills I use every day. They plan big work, build planned tickets wit
 | Have options drawn and choose between them | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
 | See how far along the work is | **progress-report** | `/progress-report` | [▶ 1:41](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a) |
 | See or change which model does what | **rafpot-preferences** | `/rafpot-preferences` | [▶ 2:25](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) |
+| Pick up changed preferences in a running thread | **rafpot-reload** | say you changed your preferences, or `/rafpot-reload` | |
 | Update rafpot skills to the latest version | **rafpot-update** | `/rafpot-update` | |
 
 ## Install
@@ -212,6 +213,12 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 - `/rafpot-preferences` walks through everything;
 - `/rafpot-preferences show` prints what's saved;
 - `/rafpot-preferences review sol xhigh, neon high` changes one job directly.
+
+### rafpot-reload: pick up changed preferences mid-run
+
+**What it does.** Re-reads your saved `rafpot-preferences` inside an already-running thread (`navigator`, `build-tickets`, `outside-review`, `research-panel`, `design-in-paper`, or a plain chat), validates the new models, and adjusts active work: upcoming dispatches use the new models and limits, an increased concurrency cap dispatches waiting work right away, in-flight workers stay running unless you ask to stop them, and any orchestrator-model mismatch is noted in one line.
+
+**Start:** tell the thread you changed your preferences, or run `/rafpot-reload`.
 
 ### rafpot-update: update rafpot skills
 

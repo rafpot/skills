@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.4.1 (2026-12-03)
+
 - **rafpot-update** (new): run `/rafpot-update` to check how your rafpot skills are installed, update them to the latest version across Claude Code, Codex and skills.sh, and clean up retired rafpot skills.
 - **Release notes**: removed `docs/update-prompt.md` and the appended update prompt from GitHub release notes now that `/rafpot-update` handles updating.
 

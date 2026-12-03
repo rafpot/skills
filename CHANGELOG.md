@@ -4,6 +4,10 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **rafpot-preferences**: the orchestrator choice is split in two: one for `/build-tickets` (`buildTicketsOrchestrate`) and one for `/navigator` (`navigatorOrchestrate`). A saved `orchestrate` choice carries over to both, so nobody is asked again.
+- **navigator**: the threads it opens for you (talk, design, prototype and user-task tickets) have their own model choice, `navigatorSession`, suggested Gemini 4 Neon High. It's asked for once, the first time navigator needs it. `session-model <model> <level>` overrides it for one run.
+- **Updating with your agent**: paste [the update prompt](docs/update-prompt.md) into T3 Code or any coding agent. It checks how you installed and updates that, including removing renamed skills. Every release's notes now end with it.
+
 ## 1.3.1 (2026-12-01)
 
 - **navigator**: when the thread isn't on your orchestrate model, it now stops before starting anything. Switch the thread's model and say **resume**, or just say **resume** to carry on with the current one. (build-tickets still warns and carries on.)

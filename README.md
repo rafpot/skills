@@ -64,6 +64,8 @@ npx skills add mattpocock/skills
 | Codex | `codex plugin marketplace upgrade rafpot`, then restart Codex |
 | skills.sh | `npx skills update`. A version that adds or renames skills needs `npx skills add rafpot/skills` again (add `-g` if you installed globally); the CHANGELOG says when |
 
+**Or let your agent do it.** Paste [the update prompt](docs/update-prompt.md) into T3 Code or any coding agent. It works out how you installed, updates that, removes renamed skills, and tells you when to restart. Every release's notes include it too.
+
 What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [releases page](https://github.com/rafpot/skills/releases).
 
 ## The skills
@@ -89,7 +91,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 
 **Start:** `/navigator <idea>`, or `/navigator <map URL | issue number | path to map.md>`. Running it is your go-ahead for it to open the session threads.
 
-**The first time** it asks which models to use (orchestrate, research, research orchestrator, design, build) and how many sessions may run at once.
+**The first time** it asks which models to use (its orchestrator, its sessions, research, research orchestrator, design, build) and how many sessions may run at once.
 
 **When it's done** it gives you the decisions and the hand-off, usually a spec ready for `to-spec` and `to-tickets`.
 
@@ -112,7 +114,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 - `/build-tickets 12 13 15` builds only those tickets;
 - `/build-tickets builders 2` limits this run to two builders.
 
-**The first time** it asks for the build model, the review models and how many builders may run at once, plus the design model if any ticket is labelled `paper`.
+**The first time** it asks for its orchestrator, the build model, the review models and how many builders may run at once, plus the design model if any ticket is labelled `paper`.
 
 #### Switching a build that's already under way
 
@@ -216,7 +218,9 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 
 | Job | Suggested (first is the default) |
 |---|---|
-| Orchestrate (the thread you run navigator or build-tickets in) | Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
+| Orchestrator for /build-tickets (the thread you run it in) | Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
+| Orchestrator for /navigator (the thread you run it in) | Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
+| navigator's sessions (the threads it opens for you) | Gemini 4 Neon High · Fable 5.2 High · GPT-6.2 Sol xHigh · Opus 5.5 High |
 | Build | Opus 5.5 High · Gemini 4 Neon High |
 | Review (one or more) | Sol 6.2 xHigh · Opus 5.5 High · Gemini 4 Neon High |
 | Design | Opus 5.5 High · Fable 5.2 High · Gemini 4 Neon High |
@@ -230,14 +234,15 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
   ```
   /outside-review 6.2 sol xhigh, gemini 4 neon high
   /build-tickets builders 2 builder opus 5.5 high reviewers 6.2 sol xhigh
-  /navigator <map> sessions 2 design gemini 4 neon high
+  /navigator <map> sessions 2 session-model fable 5.2 high design gemini 4 neon high
   /research-panel lead opus 5.5 high, models sol 6.2 xhigh, neon 4 high: why is PDF reading slow?
   ```
-- **Your thread's own model:** a skill can't switch the model of the thread you run it in. navigator and build-tickets compare it with your orchestrate choice. If they differ, navigator stops before starting anything: switch the thread's model and say **resume**, or just say **resume** to carry on. build-tickets shows a clear warning and carries on.
+- **Your thread's own model:** a skill can't switch the model of the thread you run it in. navigator and build-tickets each compare it with their own orchestrator choice. If they differ, navigator stops before starting anything: switch the thread's model and say **resume**, or just say **resume** to carry on. build-tickets shows a clear warning and carries on.
 - **Unavailable models:** if a chosen model isn't available, the skill stops and tells you. It never quietly swaps in another model.
 
 **The setup I use:**
 - a **Claude Fable 5.2 (High)** main thread runs `/navigator` or `/build-tickets`;
+- navigator's sessions run on **Gemini 4 Neon (High)**;
 - builders run on **Claude Opus 5.5 (High)**;
 - design runs on **Gemini 4 Neon (High)**;
 - outside reviews come from **GPT-6.2 Sol (xHigh)** and **Gemini 4 Neon (High)**.

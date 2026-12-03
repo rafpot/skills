@@ -53,6 +53,16 @@ node -e '
 node scripts/check.mjs
 
 NOTES="$(awk -v v="## $NEXT " 'index($0, v) == 1 {on = 1; next} /^## / && on {exit} on' CHANGELOG.md)"
+# Every release's notes end with the update prompt (docs/update-prompt.md), for people to paste into their agent.
+NOTES="$NOTES
+
+### Update with your agent
+
+Paste this into T3 Code (or any coding agent) and it updates whichever way you installed:
+
+\`\`\`\`text
+$(cat docs/update-prompt.md)
+\`\`\`\`"
 git add .claude-plugin/plugin.json CHANGELOG.md
 git commit -m "chore: release v$NEXT"
 git tag -a "v$NEXT" -m "v$NEXT"

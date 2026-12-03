@@ -7,7 +7,8 @@
 //   node prefs.mjs get <key> [<key> …]       print {"values": {…}, "missing": [...], "invalid": [...]}
 //   node prefs.mjs set <key> '<json>'        validate and save one key
 //
-// Keys: orchestrate, build, design, researchOrchestrate, researchOrchestrateAuto (one model each);
+// Keys: buildTicketsOrchestrate, navigatorOrchestrate, navigatorSession, build, design,
+//       researchOrchestrate, researchOrchestrateAuto (one model each);
 //       review, research (a list of models);
 //       maxBuilders, maxSessions (a whole number from 1 to 5).
 // A model is {"provider": "<driverKind>", "model": "<model id>", "level": "<reasoning level>"}.
@@ -16,6 +17,10 @@
 // the folder, for tests). If it doesn't exist yet, values present in the older settings.json from
 // 1.0–1.1 (builder, reviewers, maxBuilders) are imported: in memory when reading, and saved on the
 // first write. settings.json itself is never written, so older installs keep working.
+//
+// 1.0–1.3 had one `orchestrate` model. Since 1.4 it's two keys, buildTicketsOrchestrate and
+// navigatorOrchestrate; either one that's missing takes a saved `orchestrate` (in memory when reading,
+// saved on the first write). `orchestrate` itself is left in the file for older versions.
 //
 // Writes take a lock, re-read the file, change only the one key, validate the whole result, write a
 // temp file in the same folder and rename it over the old one. A file that isn't valid JSON, or that
@@ -28,7 +33,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const VERSION = 1;
-const MODEL_KEYS = ['orchestrate', 'build', 'design', 'researchOrchestrate', 'researchOrchestrateAuto'];
+const MODEL_KEYS = ['buildTicketsOrchestrate', 'navigatorOrchestrate', 'navigatorSession', 'build', 'design', 'researchOrchestrate', 'researchOrchestrateAuto'];
+const FROM_ORCHESTRATE = ['buildTicketsOrchestrate', 'navigatorOrchestrate']; // carry over a 1.0–1.3 `orchestrate`
 const LIST_KEYS = ['review', 'research'];
 const NUMBER_KEYS = ['maxBuilders', 'maxSessions'];
 const KEYS = [...MODEL_KEYS, ...LIST_KEYS, ...NUMBER_KEYS];
@@ -85,8 +91,10 @@ function importLegacy() {
 }
 
 function current() {
-  const saved = readSaved();
-  return saved ?? { version: VERSION, ...importLegacy() };
+  const prefs = readSaved() ?? { version: VERSION, ...importLegacy() };
+  const old = prefs.models?.orchestrate;
+  if (isModel(old)) for (const key of FROM_ORCHESTRATE) if (getKey(prefs, key) === undefined) setKey(prefs, key, old);
+  return prefs;
 }
 
 // A lock folder beside the file, so two writers can't interleave. A lock older than 10 s is stale.

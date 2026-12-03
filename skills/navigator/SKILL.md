@@ -2,7 +2,7 @@
 name: navigator
 description: Run a wayfinder map end to end. Chart it from an idea, or pick up an existing map, then work its tickets in parallel sessions on the models you chose, and keep the map up to date. Needs T3 Code and Matt Pocock's wayfinder.
 disable-model-invocation: true
-argument-hint: "<idea | map URL | issue number | path to map.md> [sessions <n>] [orchestrate|research|design|builder <model> <level>]"
+argument-hint: "<idea | map URL | issue number | path to map.md> [sessions <n>] [orchestrate|session-model|research|design|builder <model> <level>]"
 ---
 
 # Navigator
@@ -18,10 +18,10 @@ Navigator runs a [wayfinder](https://github.com/mattpocock/skills) map from this
 
 ## 1. Preflight
 
-1. **Settings.** Get `orchestrate`, `build`, `design`, `research`, `researchOrchestrateAuto` and `maxSessions` from `rafpot-preferences`. Values typed after the command override them for this run (see `rafpot-preferences`, "Per-run overrides"). For any key still missing, use `rafpot-preferences` in its Edit role now, before anything is dispatched; this thread is the one the user talks to. Turn each model into a target as `rafpot-preferences` describes, so both the `delegate_task` and the `t3_thread_launch` shapes are ready.
-2. **The orchestrator check.** Call `orchestrator_capabilities` and compare this thread's model and level with `orchestrate`. If they differ, **stop**: start nothing, and post this as its own message, then end the turn:
+1. **Settings.** Get `navigatorOrchestrate`, `navigatorSession`, `build`, `design`, `research`, `researchOrchestrateAuto` and `maxSessions` from `rafpot-preferences`. Values typed after the command override them for this run (see `rafpot-preferences`, "Per-run overrides"). For any key still missing, use `rafpot-preferences` in its Edit role now, before anything is dispatched; this thread is the one the user talks to. Turn each model into a target as `rafpot-preferences` describes, so both the `delegate_task` and the `t3_thread_launch` shapes are ready.
+2. **The orchestrator check.** Call `orchestrator_capabilities` and compare this thread's model and level with `navigatorOrchestrate`. If they differ, **stop**: start nothing, and post this as its own message, then end the turn:
 
-   > ⚠️ **navigator is set to run from `<orchestrate model>` (`<level>`), and this thread is on `<model>` (`<level>`).** I've stopped before starting anything. Either switch this thread to `<orchestrate model>` (`<level>`) and say **resume**, or just say **resume** to carry on with `<model>`. To change the setting itself: `/rafpot-preferences orchestrate …`.
+   > ⚠️ **navigator is set to run from `<navigatorOrchestrate model>` (`<level>`), and this thread is on `<model>` (`<level>`).** I've stopped before starting anything. Either switch this thread to `<navigatorOrchestrate model>` (`<level>`) and say **resume**, or just say **resume** to carry on with `<model>`. To change the setting itself: `/rafpot-preferences navigatorOrchestrate …`.
 
    When the user says resume, call `orchestrator_capabilities` again, name the model this thread is now on in one line, and continue from step 3 whichever it is. Ask only once per run.
 3. **Find wayfinder.** `wayfinder` can only be started by the user, so read its file instead. Look for `wayfinder/SKILL.md` in these places, in order, and record the absolute path:
@@ -43,10 +43,10 @@ Load the map: its Destination, Notes, Decisions so far, Not yet specified and Ou
 
 | Kind | How to tell | Runs as | Model | Title |
 |---|---|---|---|---|
-| Talk | `grilling` | peer thread | orchestrate | `Wayfinder: <ticket>` |
-| Design | `prototype` about how something **looks** (screens, layout, brand, visuals) | peer thread; it draws through design-in-paper | orchestrate, then design | `Wayfinder: <ticket>` |
-| Prototype | `prototype` about logic, behaviour or wording | peer thread | orchestrate | `Wayfinder: <ticket>` |
-| User task | `task` that only the user can do (sign up, provide access, decide in person) | peer thread with a checklist | orchestrate | `Wayfinder: <ticket>` |
+| Talk | `grilling` | peer thread | navigatorSession | `Wayfinder: <ticket>` |
+| Design | `prototype` about how something **looks** (screens, layout, brand, visuals) | peer thread; it draws through design-in-paper | navigatorSession, then design | `Wayfinder: <ticket>` |
+| Prototype | `prototype` about logic, behaviour or wording | peer thread | navigatorSession | `Wayfinder: <ticket>` |
+| User task | `task` that only the user can do (sign up, provide access, decide in person) | peer thread with a checklist | navigatorSession | `Wayfinder: <ticket>` |
 | Research | `research` | one research panel subagent | researchOrchestrateAuto, then research | `🚷 Research panel: <ticket>` |
 | Agent task | `task` the agent can do alone | subagent | build | `🚷 Task: <ticket>` |
 
@@ -70,7 +70,7 @@ When you're unsure whether a ticket needs the user, run it as a peer thread. The
 >
 > 1. **You talk with the user in this thread.** Never answer their side for them.
 > 2. **Already decided and relevant:** <decisions with links>. **Read:** <docs, tickets, CONTEXT.md terms>.
-> 3. **Models.** You stay on `<orchestrate model>`. Drawing goes to a subagent on `<design model, level>`. Other subagent work goes to `<build model, level>`. Follow any model the user names.
+> 3. **Models.** You stay on `<navigatorSession model>`. Drawing goes to a subagent on `<design model, level>`. Other subagent work goes to `<build model, level>`. Follow any model the user names.
 > 4. **Drawing.** If anything needs drawing, in this ticket or because the conversation turns visual, call the Skill tool for `design-in-paper` (or `rafpot-skills:design-in-paper` when your skill list shows that name) before drawing, and follow its Parent section. The Paper file is <link | "not set yet: ask the user for it, and put it in your report so the navigator thread adds it to the map">. Draw on your own page, "<page name>", and always tell the user which page to open.
 > 5. **Shared checkout.** Other sessions may be working in this checkout. Commit only the files you changed, and don't switch branches.
 > 6. **The map.** Do **not** edit the map yourself. Post your resolution comment and close the ticket as wayfinder says. Then put any map changes in your report instead: the Decisions-so-far line, new tickets and their blockers, fog to graduate, and anything to rule out of scope. The navigator thread applies them.

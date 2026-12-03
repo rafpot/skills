@@ -1,6 +1,6 @@
 ---
 name: rafpot-preferences
-description: The models and limits the rafpot skills use (orchestrate, build, review, design, research, research orchestrators, builders at once, sessions at once). Use to look one up for navigator, build-tickets, outside-review, design-in-paper or research-panel, or when the user wants to see or change them. Never for app settings or the user's general preferences.
+description: The models and limits the rafpot skills use (orchestrators, navigator's sessions, build, review, design, research, research orchestrators, builders at once, sessions at once). Use to look one up for navigator, build-tickets, outside-review, design-in-paper or research-panel, or when the user wants to see or change them. Never for app settings or the user's general preferences.
 argument-hint: "[show | <key> <value>]"
 ---
 
@@ -16,7 +16,9 @@ node "<this skill's folder>/prefs.mjs" show
 
 | Key | Holds | Used by |
 |---|---|---|
-| `orchestrate` | one model | the thread running navigator or build-tickets (checked, not chosen: see below) |
+| `buildTicketsOrchestrate` | one model | the thread running build-tickets (checked, not chosen: see below) |
+| `navigatorOrchestrate` | one model | the thread running navigator (checked, not chosen: see below) |
+| `navigatorSession` | one model | the peer threads navigator opens for talk, design, prototype and user-task tickets |
 | `build` | one model | build-tickets' builders, navigator's agent tasks |
 | `review` | one or more models | outside-review |
 | `design` | one model | design-in-paper's drawing workers |
@@ -34,7 +36,9 @@ The author keeps this table up to date. The first option is the suggested defaul
 
 | Key | Pick | Options |
 |---|---|---|
-| `orchestrate` | one | Claude Fable 5.2 High (`claudeAgent`, `claude-fable-5-2`, `high`) · Gemini 4 Neon High (`antigravity`, `gemini-4-neon`, `high`) · GPT-6.2 Astra High (`codex`, `gpt-6.2-astra`, `high`) |
+| `buildTicketsOrchestrate` | one | Claude Fable 5.2 High (`claudeAgent`, `claude-fable-5-2`, `high`) · Gemini 4 Neon High (`antigravity`, `gemini-4-neon`, `high`) · GPT-6.2 Astra High (`codex`, `gpt-6.2-astra`, `high`) |
+| `navigatorOrchestrate` | one | Claude Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
+| `navigatorSession` | one | Gemini 4 Neon High · Claude Fable 5.2 High · GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High |
 | `build` | one | Claude Opus 5.5 High (`claudeAgent`, `claude-opus-5-5`, `high`) · Gemini 4 Neon High |
 | `review` | several | GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High · Gemini 4 Neon High |
 | `design` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · Gemini 4 Neon High |
@@ -78,7 +82,8 @@ Only in a thread the user is talking to. This covers `/rafpot-preferences`, `/ra
 
 Skills accept values typed after their command for one run only, without saving them:
 
-- `orchestrate <model> <level>`, `builder <model> <level>`, `design <model> <level>`;
+- `orchestrate <model> <level>` (the orchestrator of the skill being run), `builder <model> <level>`, `design <model> <level>`;
+- for `navigator`: `session-model <model> <level>` (its sessions);
 - `reviewers <model> <level>, …` and `research <model> <level>, …`;
 - for `research-panel`: `lead <model> <level>` (the panel's orchestrator, whichever of the two keys applies) and `models <model> <level>, …` (its researchers, in place of `research`);
 - `builders <n>` and `sessions <n>`.
@@ -94,8 +99,8 @@ They take precedence over saved values. A typed model with no level gets the lev
   - `t3_thread_launch` takes `modelSelection: { "provider": <driverKind>, "instanceId": <instance>, "model": <model>, "options": { <reasoning option>: <level> } }`.
 - **Unavailable models.** If a model or level isn't available, stop and say which one. Never substitute another model, level or provider.
 
-## The orchestrate model
+## The orchestrator check
 
-A skill can't choose the model of the thread it runs in. When `orchestrate` is known, `navigator` and `build-tickets` compare it with the current thread's model (`inheritedModel` and the effort in `inheritedOptions` from `orchestrator_capabilities`). If they differ, `build-tickets`' next output is one loud warning, as its own message, and then it carries on. `navigator` stops instead and waits for the user to say resume (its preflight step 2).
+A skill can't choose the model of the thread it runs in. `build-tickets` compares `buildTicketsOrchestrate`, and `navigator` compares `navigatorOrchestrate`, with the current thread's model (`inheritedModel` and the effort in `inheritedOptions` from `orchestrator_capabilities`). If they differ, build-tickets' next output is one loud warning, as its own message, and then it carries on. `navigator` stops instead and waits for the user to say resume (its preflight step 2).
 
-> ⚠️ **This skill is set to run from `<orchestrate model>` (`<level>`), and this thread is on `<model>` (`<level>`).** Everything still works. For your chosen setup, restart this in a thread on that model, or change it with `/rafpot-preferences orchestrate …`.
+> ⚠️ **This skill is set to run from `<orchestrator model>` (`<level>`), and this thread is on `<model>` (`<level>`).** Everything still works. For your chosen setup, restart this in a thread on that model, or change it with `/rafpot-preferences buildTicketsOrchestrate …`.

@@ -99,10 +99,22 @@ test('a 1.2.0 file gains the research orchestrator keys without losing anything'
   assert.deepEqual(saved, { ...v120, models: { ...v120.models, researchOrchestrateAuto: opus } });
 });
 
+test('a saved orchestrate carries over to both orchestrators, and stays in the file', (d) => {
+  writeFileSync(join(d, 'preferences.json'), JSON.stringify({ version: 1, models: { orchestrate: opus, navigatorOrchestrate: sol } }));
+  const r = run(d, 'get', 'buildTicketsOrchestrate', 'navigatorOrchestrate', 'navigatorSession');
+  assert.deepEqual(r.out.values, { buildTicketsOrchestrate: opus, navigatorOrchestrate: sol }, 'an existing new key wins');
+  assert.deepEqual(r.out.missing, ['navigatorSession'], 'the session model is not carried over');
+  assert.equal(run(d, 'set', 'maxBuilders', '2').code, 0);
+  const saved = JSON.parse(readFileSync(join(d, 'preferences.json'), 'utf8'));
+  assert.deepEqual(saved.models.orchestrate, opus, 'kept for older versions');
+  assert.deepEqual(saved.models.buildTicketsOrchestrate, opus, 'saved on the first write');
+  assert.equal(run(d, 'get', 'orchestrate').code, 1, 'no longer a key');
+});
+
 // Concurrent writers: every key must survive.
 const d = fresh();
 const writes = [
-  ['orchestrate', opus], ['build', opus], ['design', opus], ['review', [sol, opus]],
+  ['buildTicketsOrchestrate', opus], ['navigatorOrchestrate', sol], ['navigatorSession', opus], ['build', opus], ['design', opus], ['review', [sol, opus]],
   ['research', [opus]], ['researchOrchestrate', opus], ['researchOrchestrateAuto', sol],
   ['maxBuilders', 4], ['maxSessions', 2],
 ];

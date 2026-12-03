@@ -4,7 +4,7 @@ This repo publishes agent skills. Each skill is a folder under `skills/<name>/` 
 
 - **This repo is the only copy.** The maintainer's machine uses symlinks into it (`scripts/link.sh`). Never copy a skill out to edit it elsewhere.
 - **Every skill has `agents/openai.yaml`** (Codex metadata). Keep it in step with `SKILL.md`: a skill with `disable-model-invocation: true` has `policy.allow_implicit_invocation: false`, and the other way round.
-- **Adding, renaming or removing a skill** also means updating `.claude-plugin/plugin.json`'s `skills` list, the README and the CHANGELOG. A rename or removal is a breaking change: bump the major version.
+- **Adding, renaming or removing a skill** also means updating `.claude-plugin/plugin.json`'s `skills` list, the README and the CHANGELOG, and adding a renamed or removed skill's old name to the retired list in `docs/update-prompt.md`. A rename or removal is a breaking change: bump the major version.
 - **Releases** go through `scripts/release.sh`. Plugin installs only update when `version` in `.claude-plugin/plugin.json` changes. Note every change under `## Unreleased` in `CHANGELOG.md` as you make it.
 - **No personal details.** No absolute paths, no names, no private project names, no real client data in examples. `node scripts/check.mjs` enforces this, and CI runs it with `--history`.
 - **Paths inside skills** are relative to the skill's own folder ("beside this SKILL.md"). Don't rely only on `${CLAUDE_SKILL_DIR}`; Codex doesn't expand it.

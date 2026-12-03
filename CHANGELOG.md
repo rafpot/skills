@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.4.2 (2026-12-03)
+
 - **rafpot-reload** (new): tell any running thread you changed your preferences—or run `/rafpot-reload`—and it re-reads `rafpot-preferences`, validates the updated targets, and adjusts upcoming dispatches and concurrency limits accordingly without interrupting in-flight workers.
 
 ## 1.4.1 (2026-12-03)

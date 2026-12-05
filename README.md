@@ -102,7 +102,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 ▶ [Watch the 2:39 video](https://player.mediadelivery.net/play/826626/195494c6-21d7-4043-9843-275a2a74da8b)
 
 **What it does.** It builds a planned ticket graph with parallel builders (1–5 at once, your choice), always respecting "Blocked by":
-- **Code tickets.** Each builder works in its own worktree. It builds test-first with `tdd`, commits, reviews its own code with `code-review`, then gets an **outside review** from other models. Builders never ask you anything. Finished tickets are merged into your feature branch, and only the decisions that need you are brought to you.
+- **Code tickets.** Each builder works in its own worktree. It builds test-first with `tdd`, commits, reviews its own code with `code-review`, then gets an **outside review** from other models. Builders never ask you anything. Finished tickets are merged into your feature branch. Minor in-spec questions and steers are answered by an **advisor** subagent (`buildTicketsAdvisor`, logged in the final summary); only questions that materially drift from the agreed spec are put to you, while unrelated tickets keep moving.
 - **Tickets labelled `paper`** are design tickets. A design worker draws them in Paper, you choose with pick-design, and the ticket is done when you approve. There's no code review for these.
 
 **Use it when** you have a spec and tickets with "Blocked by" links, as Matt's `to-spec` → `to-tickets` produce, as GitHub issues or local ticket files.
@@ -116,7 +116,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 - `/build-tickets 12 13 15` builds only those tickets;
 - `/build-tickets builders 2` limits this run to two builders.
 
-**The first time** it asks for its orchestrator, the build model, the review models and how many builders may run at once, plus the design model if any ticket is labelled `paper`.
+**The first time** it asks for its orchestrator, its advisor model (for in-spec questions), the build model, the review models and how many builders may run at once, plus the design model if any ticket is labelled `paper`.
 
 #### Switching a build that's already under way
 
@@ -233,6 +233,7 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 | Job | Suggested (first is the default) |
 |---|---|
 | Orchestrator for /build-tickets (the thread you run it in) | Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
+| Advisor for /build-tickets (in-spec questions & minor steers) | Fable 5.2 Medium · Gemini 4 Neon Medium · GPT-6.2 Astra Medium · Opus 5.5 Medium |
 | Orchestrator for /navigator (the thread you run it in) | Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
 | navigator's sessions (the threads it opens for you) | Gemini 4 Neon High · Fable 5.2 High · GPT-6.2 Sol xHigh · Opus 5.5 High |
 | Build | Opus 5.5 High · Gemini 4 Neon High |
@@ -247,7 +248,7 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 - **For one run only:** name models after a command and they're used without being saved:
   ```
   /outside-review 6.2 sol xhigh, gemini 4 neon high
-  /build-tickets builders 2 builder opus 5.5 high reviewers 6.2 sol xhigh
+  /build-tickets builders 2 builder opus 5.5 high advisor fable 5.2 medium reviewers 6.2 sol xhigh
   /navigator <map> sessions 2 session-model fable 5.2 high design gemini 4 neon high
   /research-panel lead opus 5.5 high, models sol 6.2 xhigh, neon 4 high: why is PDF reading slow?
   ```
@@ -256,6 +257,7 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 
 **The setup I use:**
 - a **Claude Fable 5.2 (High)** main thread runs `/navigator` or `/build-tickets`;
+- **Claude Fable 5.2 (Medium)** handles in-spec questions as `/build-tickets`' advisor;
 - navigator's sessions run on **Gemini 4 Neon (High)**;
 - builders run on **Claude Opus 5.5 (High)**;
 - design runs on **Gemini 4 Neon (High)**;

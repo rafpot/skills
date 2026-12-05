@@ -19,7 +19,7 @@ Reload the user's saved `rafpot-preferences` and apply them to whatever work is 
        3. Once it pauses cleanly, call `t3_thread_configure({ threadId, modelSelection })`.
        4. Resume it with `t3_thread_send({ threadId, message: "Continue from where you paused." })` (including any updated downstream models in that message too, and recording the new `taskId` returned for a child thread).
    - **Active peer threads and subagents whose own model stayed the same, but whose downstream models changed** (for example, `review` for a running builder, `research` for a panel lead, or `design` / `build` for a peer session): send `t3_thread_send` (`mode: "steer"` if running, `mode: "auto"` if idle) with only the updated downstream models. For an idle peer session, tell it to acknowledge briefly and wait for the user rather than answering for them. Leave unrelated idle peers untouched.
-   - **Future dispatches:** use the reloaded models and levels for every builder, reviewer, design worker, research panel, and navigator peer session started from now on.
+   - **Future dispatches:** use the reloaded models and levels for every builder, advisor, reviewer, design worker, research panel, and navigator peer session started from now on.
    - **Concurrency limits (`maxBuilders`, `maxSessions`):** if the cap increased and unblocked work is waiting, dispatch up to the new cap now; if the cap decreased, leave active workers running and hold new dispatches until active workers drop below the new cap.
    - **Non-T3 harnesses:** where `t3_thread_configure` and `t3_thread_send` are absent, apply the reloaded values to future dispatches and note that running workers stay on their current models.
 

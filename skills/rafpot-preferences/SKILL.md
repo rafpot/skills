@@ -1,6 +1,6 @@
 ---
 name: rafpot-preferences
-description: The models and limits the rafpot skills use (orchestrators, navigator's sessions, build, review, design, research, research orchestrators, builders at once, sessions at once). Use to look one up for navigator, build-tickets, outside-review, design-in-paper or research-panel, or when the user wants to see or change them. Never for app settings or the user's general preferences.
+description: The models and limits the rafpot skills use (orchestrators, build-tickets advisor, navigator's sessions, build, review, design, research, research orchestrators, builders at once, sessions at once). Use to look one up for navigator, build-tickets, outside-review, design-in-paper or research-panel, or when the user wants to see or change them. Never for app settings or the user's general preferences.
 argument-hint: "[show | <key> <value>]"
 ---
 
@@ -17,6 +17,7 @@ node "<this skill's folder>/prefs.mjs" show
 | Key | Holds | Used by |
 |---|---|---|
 | `buildTicketsOrchestrate` | one model | the thread running build-tickets (checked, not chosen: see below) |
+| `buildTicketsAdvisor` | one model | build-tickets' subagent for answering in-spec questions and minor steers without interrupting the user |
 | `navigatorOrchestrate` | one model | the thread running navigator (checked, not chosen: see below) |
 | `navigatorSession` | one model | the peer threads navigator opens for talk, design, prototype and user-task tickets |
 | `build` | one model | build-tickets' builders, navigator's agent tasks |
@@ -37,6 +38,7 @@ The author keeps this table up to date. The first option is the suggested defaul
 | Key | Pick | Options |
 |---|---|---|
 | `buildTicketsOrchestrate` | one | Claude Fable 5.2 High (`claudeAgent`, `claude-fable-5-2`, `high`) · Gemini 4 Neon High (`antigravity`, `gemini-4-neon`, `high`) · GPT-6.2 Astra High (`codex`, `gpt-6.2-astra`, `high`) |
+| `buildTicketsAdvisor` | one | Claude Fable 5.2 Medium (`claudeAgent`, `claude-fable-5-2`, `medium`) · Gemini 4 Neon Medium (`antigravity`, `gemini-4-neon`, `medium`) · GPT-6.2 Astra Medium (`codex`, `gpt-6.2-astra`, `medium`) · Claude Opus 5.5 Medium (`claudeAgent`, `claude-opus-5-5`, `medium`) |
 | `navigatorOrchestrate` | one | Claude Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
 | `navigatorSession` | one | Gemini 4 Neon High · Claude Fable 5.2 High · GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High |
 | `build` | one | Claude Opus 5.5 High (`claudeAgent`, `claude-opus-5-5`, `high`) · Gemini 4 Neon High |
@@ -82,7 +84,7 @@ Only in a thread the user is talking to. This covers `/rafpot-preferences`, `/ra
 
 Skills accept values typed after their command for one run only, without saving them:
 
-- `orchestrate <model> <level>` (the orchestrator of the skill being run), `builder <model> <level>`, `design <model> <level>`;
+- `orchestrate <model> <level>` (the orchestrator of the skill being run), `advisor <model> <level>` (for `build-tickets`' in-spec question subagent), `builder <model> <level>`, `design <model> <level>`;
 - for `navigator`: `session-model <model> <level>` (its sessions);
 - `reviewers <model> <level>, …` and `research <model> <level>, …`;
 - for `research-panel`: `lead <model> <level>` (the panel's orchestrator, whichever of the two keys applies) and `models <model> <level>, …` (its researchers, in place of `research`);

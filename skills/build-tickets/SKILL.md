@@ -2,7 +2,7 @@
 name: build-tickets
 description: Build a planned ticket graph with parallel builder subagents (you choose how many, 1–5). Each builds its ticket test-first, reviews it, and gets an outside-review; tickets labelled `paper` are drawn in Paper instead. Needs T3 Code.
 disable-model-invocation: true
-argument-hint: "[setup | tickets … | builders <n> | builder|design|orchestrate <model> <level> | reviewers <model> <level>, …]"
+argument-hint: "[setup | tickets … | builders <n> | builder|advisor|design|orchestrate <model> <level> | reviewers <model> <level>, …]"
 ---
 
 # Build tickets
@@ -15,12 +15,12 @@ This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`), the 
 
 Any mix of these, in any order:
 
-- `setup`: change the saved builders-at-once, build model, review models, design model and build-tickets orchestrator (`buildTicketsOrchestrate`) with `rafpot-preferences` (its Edit role), then continue;
+- `setup`: change the saved builders-at-once, build model, review models, design model, advisor model (`buildTicketsAdvisor`) and build-tickets orchestrator (`buildTicketsOrchestrate`) with `rafpot-preferences` (its Edit role), then continue;
 - **tickets**: ticket numbers or paths, to build only that subset of the graph;
 - **`builders <n>`**: how many builders may run at once, for this run only, for example `builders 2`;
 - **`builder <model> <level>`**: the builder model for this run only, for example `builder opus 5.5 high`;
 - **`reviewers <model> <level>, …`**: the reviewers for this run only, for example `reviewers 6.2 sol xhigh, gemini 4 neon high`;
-- **`design <model> <level>`** and **`orchestrate <model> <level>`**: the design model, or the model this thread is checked against, for this run only.
+- **`advisor <model> <level>`**, **`design <model> <level>`** and **`orchestrate <model> <level>`**: the advisor model for in-spec questions, the design model, or the model this thread is checked against, for this run only.
 
 Settings typed here are never saved. If an argument is ambiguous, ask once before starting.
 
@@ -30,6 +30,7 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
 - **Task graph, scheduled autonomously.** Respect `Blocked by` edges and work the unblocked **frontier**. Choose the execution order and batching yourself, without asking the user. Prioritise tickets on the critical path (the ones that unblock the most downstream work), and group low-overlap tickets together when more than `maxBuilders` are ready.
 - **Sparse context pointers.** Pass builders pointers to the spec, ticket, ADRs, research notes and relevant commits rather than duplicating prose.
 - **The orchestrator:** this main thread should run on the user's `buildTicketsOrchestrate` model from `rafpot-preferences`. A skill can't choose its own thread's model, so step 1 checks it.
+- **In-spec questions vs. spec drift:** minor questions and steer findings that stay within the agreed spec go to a read-only **advisor** subagent (`buildTicketsAdvisor`) rather than interrupting the user. Only questions that drift significantly from the agreed spec go to the user.
 - **Two kinds of ticket.** A ticket with the label `paper` (or a `Labels:` line containing `paper` in a local ticket file) is a **design ticket**: it is drawn in Paper, not coded (step 4b). Every other ticket is a **code ticket** (step 4a). Nothing else, not the words "design" or "prototype", makes a ticket a design ticket.
 
 ## Process
@@ -38,7 +39,7 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
 
 Do all of this before any builder starts.
 
-1. **Resolve the settings.** Get `buildTicketsOrchestrate`, `build`, `review` and `maxBuilders` from `rafpot-preferences` (plus `design` if any ticket is labelled `paper`); values typed in the arguments override them for this run. For any key still missing, use `rafpot-preferences` in its Edit role now; this is the thread the user talks to, and builders never ask. Turn each model into a `delegate_task` target as `rafpot-preferences` describes. Each target must be available.
+1. **Resolve the settings.** Get `buildTicketsOrchestrate`, `buildTicketsAdvisor`, `build`, `review` and `maxBuilders` from `rafpot-preferences` (plus `design` if any ticket is labelled `paper`); values typed in the arguments override them for this run. For any key still missing, use `rafpot-preferences` in its Edit role now; this is the thread the user talks to, and builders never ask. Turn each model into a `delegate_task` target as `rafpot-preferences` describes. Each target must be available.
 2. **The orchestrator check.** Call `orchestrator_capabilities`. If this thread isn't on the `buildTicketsOrchestrate` model, show the warning from `rafpot-preferences` as its own message, then carry on. Don't stop or ask.
 3. **Find outside-review.** Look for the folder containing its `SKILL.md` and `BRIEF-TEMPLATE.md`, in this order:
    - `../outside-review/` beside this skill's folder;
@@ -122,10 +123,13 @@ As each **code builder** completes:
 2. **Merge** its branch into the integration branch, by fast-forward or merge commit.
    - If concurrent tickets touched overlapping files, resolve the conflicts cleanly and re-run the affected checks.
    - Confirm the commits are on the integration branch, then remove the builder's finished worktree and temporary branch.
-3. **Steer findings.** If the builder reported steers, put them to the user in one short grilling pass, batching the steers from builders that finish together.
-   - Call the Skill tool twice, first for the recorded `grilling` name, then for `domain-modeling`.
-   - Each question names the finding and your recommended direction.
-   - Once the user decides, apply the decisions on the integration branch: directly if trivial, or through a focused builder. Do this before unlocking tickets that depend on that decision.
+3. **Questions and steer findings.** Whenever a builder reports steers—or any other question arises mid-build that would normally need the user—classify each one against the agreed spec:
+   - **Stays within the agreed spec** (small ambiguities, sensible defaults, internal edge cases, naming or wiring details, minor reviewer disagreements where every option still honours the spec): batch all in-spec questions from the current completion into one read-only **advisor** `delegate_task` on `buildTicketsAdvisor` (`role: "general"`, `isolation: "shared"`, `title`: `Advisor: <ticket>`). Point it at the spec, ticket, ADRs, the finding/question, and the options, and ask for a decisive answer with a one-line rationale. Apply its answer on the integration branch (directly if trivial, or through a focused builder), post a one-line status note of the call it made, and record it for step 6. Do not interrupt the user for these.
+   - **Drifts significantly from the agreed spec** (changing user-facing behaviour or contracts, cutting or adding real scope, overturning a recorded decision, breaking schemas/APIs/security boundaries, or costly/irreversible trade-offs): put these to the user in one short grilling pass, batching any that finish together.
+     - Call the Skill tool twice, first for the recorded `grilling` name, then for `domain-modeling`.
+     - Each question names the finding, why it drifts from the spec, and your recommended direction.
+     - **Keep advancing unrelated work** while waiting for the user: hold only tickets that depend on the pending decision, and keep dispatching independent unblocked tickets up to `maxBuilders`.
+     - Once the user decides, apply the decisions on the integration branch (directly if trivial, or through a focused builder) before unlocking dependent tickets.
 4. **Advance.** Mark the ticket complete in the tracker or local ticket file, recompute the unblocked frontier, and dispatch new builders and design workers straight away, keeping no more than `maxBuilders` active. End the turn whenever builders are still running.
 
 ### 6. Final verification and summary
@@ -136,5 +140,6 @@ Once every code ticket is merged, every design ticket approved, and every steer 
 2. Confirm no builder worktrees are left over (`git worktree list`).
 3. Report to the user:
    - one line per code ticket: the ticket name, the builder thread `link` verbatim, the commits merged, and a summary of its outside review (finding counts per reviewer, and how many were fixed, left, declined and steered);
+   - one line per advisor decision (if any): the ticket, question/finding, chosen answer, and rationale;
    - one line per design ticket: the ticket name, the worker thread `link`, the Paper page, and the approved artboards;
    - the integration branch name, its `HEAD` SHA, and the final check counts.

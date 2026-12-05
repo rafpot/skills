@@ -111,10 +111,21 @@ test('a saved orchestrate carries over to both orchestrators, and stays in the f
   assert.equal(run(d, 'get', 'orchestrate').code, 1, 'no longer a key');
 });
 
+test('a 1.4.x file gains buildTicketsAdvisor without losing anything', (d) => {
+  const v140 = { version: 1, models: { buildTicketsOrchestrate: opus, build: opus, review: [sol] }, maxBuilders: 3 };
+  writeFileSync(join(d, 'preferences.json'), JSON.stringify(v140));
+  assert.deepEqual(run(d, 'get', 'buildTicketsAdvisor').out.missing, ['buildTicketsAdvisor']);
+  const fableMed = { provider: 'claudeAgent', model: 'claude-fable-5-2', level: 'medium' };
+  assert.equal(run(d, 'set', 'buildTicketsAdvisor', JSON.stringify([fableMed])).code, 1, 'one model, not a list');
+  assert.equal(run(d, 'set', 'buildTicketsAdvisor', JSON.stringify(fableMed)).code, 0);
+  const saved = JSON.parse(readFileSync(join(d, 'preferences.json'), 'utf8'));
+  assert.deepEqual(saved, { ...v140, models: { ...v140.models, buildTicketsAdvisor: fableMed } });
+});
+
 // Concurrent writers: every key must survive.
 const d = fresh();
 const writes = [
-  ['buildTicketsOrchestrate', opus], ['navigatorOrchestrate', sol], ['navigatorSession', opus], ['build', opus], ['design', opus], ['review', [sol, opus]],
+  ['buildTicketsOrchestrate', opus], ['buildTicketsAdvisor', opus], ['navigatorOrchestrate', sol], ['navigatorSession', opus], ['build', opus], ['design', opus], ['review', [sol, opus]],
   ['research', [opus]], ['researchOrchestrate', opus], ['researchOrchestrateAuto', sol],
   ['maxBuilders', 4], ['maxSessions', 2],
 ];

@@ -4,6 +4,9 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **build-tickets**: minor questions and steer findings that stay within the agreed spec are now answered by a read-only **advisor** subagent (`buildTicketsAdvisor`, default Claude Fable 5.2 Medium) and summarized at the end of the build, instead of interrupting you mid-run. Only questions that materially drift from the agreed spec are put to you, while unrelated unblocked tickets keep running. Override for one run with `advisor <model> <level>`.
+- **rafpot-preferences**: added `buildTicketsAdvisor` (suggested Claude Fable 5.2 Medium, Gemini 4 Neon Medium, GPT-6.2 Astra Medium, Claude Opus 5.5 Medium). Existing saved files keep every value and prompt once for `buildTicketsAdvisor` the first time `/build-tickets` needs it.
+
 ## 1.4.3 (2026-12-03)
 
 - **rafpot-reload**: now also updates active peer threads, running subagents, and the orchestrator thread itself in place via `t3_thread_configure` and `t3_thread_send` without losing work—idle peers switch silently, running workers pause at a safe point (committing WIP) before switching models and resuming, and downstream model changes (such as `review` or `design`) are steered mid-flight.

@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.5.2 (2026-12-05)
+
 - **rafpot-update**: now fetches `CHANGELOG.md` and finishes every update with a short, plain-English **What's new** summary covering the updates and new features since your previous version.
 
 ## 1.5.1 (2026-12-05)

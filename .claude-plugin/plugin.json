@@ -22,6 +22,7 @@
     "./skills/build-tickets",
     "./skills/outside-review",
     "./skills/research-panel",
+    "./skills/rafpot-help",
     "./skills/rafpot-preferences",
     "./skills/rafpot-reload",
     "./skills/rafpot-update",

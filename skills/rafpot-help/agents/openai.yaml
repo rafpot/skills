@@ -1,0 +1,5 @@
+interface:
+  display_name: "Rafpot Help"
+  short_description: "Print a table of rafpot skills and when to use each one"
+policy:
+  allow_implicit_invocation: false

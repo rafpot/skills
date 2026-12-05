@@ -1,6 +1,6 @@
 # rafpot skills
 
-Ten agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, set and reload which model does each job, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
+Eleven agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, set and reload which model does each job, list the package's skills, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
 
 [![Watch the 2-minute tour](docs/tour-thumbnail.png)](https://player.mediadelivery.net/play/826626/ecdbab97-d89a-428a-95d7-8e3bed6b0322)
 
@@ -19,6 +19,7 @@ Ten agent skills I use every day. They plan big work, build planned tickets with
 | See or change which model does what | **rafpot-preferences** | `/rafpot-preferences` | [▶ 2:25](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) |
 | Pick up changed preferences in a running thread | **rafpot-reload** | say you changed your preferences, or `/rafpot-reload` | |
 | Update rafpot skills to the latest version | **rafpot-update** | `/rafpot-update` | |
+| See a quick table of all rafpot skills | **rafpot-help** | `/rafpot-help` | |
 
 ## Install
 
@@ -225,6 +226,12 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 **What it does.** Checks the latest release on GitHub, detects every route where `rafpot/skills` is installed (Claude Code plugin, Codex plugin, skills.sh global/project, or a local git clone), shows you what it found and what it will run, updates each installed route, removes any retired `rafpot/skills` skills, verifies the result, and leaves `~/.config/rafpot-skills/preferences.json` untouched.
 
 **Start:** `/rafpot-update`
+
+### rafpot-help: list all rafpot skills
+
+**What it does.** Prints a quick reference table of every rafpot skill, its command, and when to use it.
+
+**Start:** `/rafpot-help`
 
 ## Choosing models
 

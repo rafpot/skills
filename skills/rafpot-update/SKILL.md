@@ -8,6 +8,7 @@ Update the user's installed `rafpot/skills` (`github.com/rafpot/skills`) to the 
 
 1. **Fetch the latest manifest.**
    - Read `https://raw.githubusercontent.com/rafpot/skills/main/.claude-plugin/plugin.json`. Its `version` is the latest version and its `skills` list names every current skill.
+   - Read `https://raw.githubusercontent.com/rafpot/skills/main/CHANGELOG.md` to see what changed since the user's installed version.
    - Read the `## Retired skills` section of `https://raw.githubusercontent.com/rafpot/skills/main/skills/rafpot-update/SKILL.md` so even an older installed copy catches skills retired in newer releases. Fall back to the `## Retired skills` list at the bottom of this file if it cannot be fetched.
 
 2. **Inspect installed routes.** Run each check below and record every route that has `rafpot/skills` installed (a missing command simply means that route is unused):
@@ -28,7 +29,10 @@ Update the user's installed `rafpot/skills` (`github.com/rafpot/skills`) to the 
 
 4. **Verify.** Re-run the step 2 checks for every updated route. This step is complete only when every updated route reports the latest version and every current skill, and zero retired `rafpot/skills` skills remain.
 
-5. **Report.** Summarize what was updated where, the new version, and any local clone left for `git pull`. Tell the user to restart Claude Code or Codex, and to start new threads in T3 Code, so the update loads. If the Claude Code plugin is installed, remind them once that auto-update can be enabled under `/plugin` → **Marketplaces** → `rafpot` → enable auto-update.
+5. **Report.**
+   - Summarize what was updated where, the version change, and any local clone left for `git pull`.
+   - Include a short **What's new** section summarizing the updates and new features from `CHANGELOG.md` between the user's previous version and the latest version (or the latest release if the previous version wasn't known). Write it in plain, everyday English—short bullets, no jargon, easy to understand at a glance.
+   - Tell the user to restart Claude Code or Codex, and to start new threads in T3 Code, so the update loads. If the Claude Code plugin is installed, remind them once that auto-update can be enabled under `/plugin` → **Marketplaces** → `rafpot` → enable auto-update.
 
 ## Retired skills
 

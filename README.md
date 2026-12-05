@@ -223,7 +223,7 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 
 ### rafpot-update: update rafpot skills
 
-**What it does.** Checks the latest release on GitHub, detects every route where `rafpot/skills` is installed (Claude Code plugin, Codex plugin, skills.sh global/project, or a local git clone), shows you what it found and what it will run, updates each installed route, removes any retired `rafpot/skills` skills, verifies the result, and leaves `~/.config/rafpot-skills/preferences.json` untouched.
+**What it does.** Checks the latest release on GitHub, detects every route where `rafpot/skills` is installed (Claude Code plugin, Codex plugin, skills.sh global/project, or a local git clone), shows you what it found and what it will run, updates each installed route, removes any retired `rafpot/skills` skills, verifies the result, gives you a short plain-English summary of what's new, and leaves `~/.config/rafpot-skills/preferences.json` untouched.
 
 **Start:** `/rafpot-update`
 

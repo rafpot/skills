@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **rafpot-update**: now fetches `CHANGELOG.md` and finishes every update with a short, plain-English **What's new** summary covering the updates and new features since your previous version.
+
 ## 1.5.1 (2026-12-05)
 
 - **rafpot-help** (new): run `/rafpot-help` to print a quick table of all rafpot skills, their commands, and when to use each one.

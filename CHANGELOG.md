@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.5.0 (2026-12-05)
+
 - **build-tickets**: minor questions and steer findings that stay within the agreed spec are now answered by a read-only **advisor** subagent (`buildTicketsAdvisor`, default Claude Fable 5.2 Medium) and summarized at the end of the build, instead of interrupting you mid-run. Only questions that materially drift from the agreed spec are put to you, while unrelated unblocked tickets keep running. Override for one run with `advisor <model> <level>`.
 - **rafpot-preferences**: added `buildTicketsAdvisor` (suggested Claude Fable 5.2 Medium, Gemini 4 Neon Medium, GPT-6.2 Astra Medium, Claude Opus 5.5 Medium). Existing saved files keep every value and prompt once for `buildTicketsAdvisor` the first time `/build-tickets` needs it.
 

@@ -20,6 +20,8 @@ jobs:
           node-version: 22
       - name: Repo checks (skills, manifests, leaks in files and history)
         run: node scripts/check.mjs --history
+      - name: build-tickets tests
+        run: node skills/build-tickets/test.mjs
       - name: pick-design tests
         run: node skills/pick-design/test.mjs
       - name: rafpot-preferences tests

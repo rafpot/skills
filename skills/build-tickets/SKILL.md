@@ -26,7 +26,11 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
 
 ## Defaults and invariants
 
-- **One builder per ticket, at most `maxBuilders` running at once.** `maxBuilders` is the user's saved setting (1–5) or this run's `builders <n>`; step 1 resolves it. More builders finish sooner but slow the machine down.
+- **One builder per ticket, at most `maxBuilders` running at once.** `maxBuilders` is the user's saved setting (1–5) or this run's `builders <n>`; step 1 resolves it. Thinking happens in the cloud; local CPU/RAM is protected automatically by `queue.mjs`.
+- **Shared local queue (`queue.mjs`, 100% automatic).** Every builder, reviewer, and this orchestrator runs local builds, tests, typechecks, linters, and simulators/emulators through `queue.mjs` beside this `SKILL.md`:
+  - `node "<queue.mjs>" light [--label "<name>"] -- <cmd>` (or `--sh "<cmd>"`) for single test files, targeted unit tests, typecheck, and lint;
+  - `node "<queue.mjs>" heavy [--label "<name>"] -- <cmd>` for full test suites, full builds, simulators, emulators, and Docker.
+  It auto-sizes concurrency to the machine's CPU, RAM, and load (`heavy` is always 1 at a time; `light` scales 1–3 by machine power), keeps Macs awake while running, and cleans up dead PIDs automatically. No configuration or user prompt needed.
 - **Task graph, scheduled autonomously.** Respect `Blocked by` edges and work the unblocked **frontier**. Choose the execution order and batching yourself, without asking the user. Prioritise tickets on the critical path (the ones that unblock the most downstream work), and group low-overlap tickets together when more than `maxBuilders` are ready.
 - **Sparse context pointers.** Pass builders pointers to the spec, ticket, ADRs, research notes and relevant commits rather than duplicating prose.
 - **The orchestrator:** this main thread should run on the user's `buildTicketsOrchestrate` model from `rafpot-preferences`. A skill can't choose its own thread's model, so step 1 checks it.
@@ -41,7 +45,7 @@ Do all of this before any builder starts.
 
 1. **Resolve the settings.** Get `buildTicketsOrchestrate`, `buildTicketsAdvisor`, `build`, `review` and `maxBuilders` from `rafpot-preferences` (plus `design` if any ticket is labelled `paper`); values typed in the arguments override them for this run. For any key still missing, use `rafpot-preferences` in its Edit role now; this is the thread the user talks to, and builders never ask. Turn each model into a `delegate_task` target as `rafpot-preferences` describes. Each target must be available.
 2. **The orchestrator check.** Call `orchestrator_capabilities`. If this thread isn't on the `buildTicketsOrchestrate` model, show the warning from `rafpot-preferences` as its own message, then carry on. Don't stop or ask.
-3. **Find outside-review.** Look for the folder containing its `SKILL.md` and `BRIEF-TEMPLATE.md`, in this order:
+3. **Find outside-review and `queue.mjs`.** Record the **absolute** path to `queue.mjs` beside this `SKILL.md`. Then look for the folder containing outside-review's `SKILL.md` and `BRIEF-TEMPLATE.md`, in this order:
    - `../outside-review/` beside this skill's folder;
    - `.claude/skills/outside-review/` and `.agents/skills/outside-review/` in the project;
    - `~/.claude/skills/outside-review/` and `~/.agents/skills/outside-review/`;
@@ -55,7 +59,7 @@ Do all of this before any builder starts.
 
 5. **Design tickets only.** If any ticket is labelled `paper`, do design-in-paper's parent steps 1 to 3 now: get the Paper link, check the connection, and check the right file is open.
 
-**Done when:** the settings are resolved and available, the orchestrator check is shown if needed, outside-review's absolute path is known, Matt's skill names are recorded, and, for `paper` tickets, Paper is connected to the right file.
+**Done when:** the settings are resolved and available, the orchestrator check is shown if needed, `queue.mjs` and outside-review's absolute paths are known, Matt's skill names are recorded, and, for `paper` tickets, Paper is connected to the right file.
 
 ### 2. Map the frontier and pin the branch
 
@@ -83,16 +87,20 @@ Builders start with no history from this thread, so the brief must carry everyth
   - any decisions made in this thread that aren't written in the ticket yet.
 - **Resolved models:** the review models from step 1, written as the run's typed reviewers (model and level), so the builder's outside-review uses exactly these. A builder never asks the user and never changes preferences; if anything is missing it reports a blocker.
 - **Skill names:** the exact names recorded in step 1 for `tdd` and `code-review`.
-- **Outside-review files:** the absolute paths to `SKILL.md`, `BRIEF-TEMPLATE.md` and `example-findings.md` in outside-review's folder.
+- **Outside-review & queue files:** the absolute paths to `queue.mjs` (from this skill's folder) and to `SKILL.md`, `BRIEF-TEMPLATE.md` and `example-findings.md` in outside-review's folder.
 - **Authorisation:** state plainly that the builder is authorised, and required, to spawn subagents and delegates for its code review and its outside reviews.
 - **The required workflow, in exactly this order:**
-  1. **Build test-first.** Call the Skill tool with the recorded `tdd` name and follow it for this ticket. Take the seams to test from the ticket and spec, and don't pause to confirm them with the user; a builder never asks the user anything. Typecheck and run single test files regularly, and run the full test suite once at the end.
+  1. **Build test-first (targeted checks only, through `queue.mjs`).** Call the Skill tool with the recorded `tdd` name and follow it for this ticket. Take the seams to test from the ticket and spec, and don't pause to confirm them with the user; a builder never asks the user anything.
+     - **Write first, then queue:** finish writing your code and tests before grabbing a queue slot rather than running checks after every tiny edit.
+     - **Run only targeted checks** (the test files, typecheck, and lint covering what you changed). Never run the full test suite—the orchestrator runs it once at merge.
+     - **Wrap every local build, test, typecheck, lint, or simulator/emulator command in `queue.mjs`:** `node "<queue.mjs>" light --label "<ticket> <check>" -- <cmd>` for targeted tests/typecheck/lint, or `heavy` for full builds/simulators/emulators (and shut down any simulator or emulator before exiting).
   2. **Commit** the ticket work, staging files by path, so the review sees a non-empty `base...HEAD`.
-  3. **Self-review.** Call the Skill tool with the recorded `code-review` name, with the ticket's base SHA as the fixed point. Point it at the ticket and spec in this brief as the source of truth, rather than at an issue-tracker setup. Fix every valid finding, re-run the checks, and commit.
+  3. **Self-review.** Call the Skill tool with the recorded `code-review` name, with the ticket's base SHA as the fixed point. Point it at the ticket and spec in this brief as the source of truth, rather than at an issue-tracker setup. Fix every valid finding, re-run the affected targeted checks through `queue.mjs`, and commit.
   4. **Outside review.** Read outside-review's `SKILL.md` at the absolute path given, and follow its steps 0 to 5 for this ticket, using the ticket's base SHA and the reviewers given. Because you're a builder and not the main thread, these overrides apply:
      - Launch the reviews with `isolation: "shared"` so they read your worktree.
+     - Tell reviewers to inspect code and diffs rather than running full test suites; if a reviewer needs to run a targeted test to verify a suspected bug, it must run through `node "<queue.mjs>" light -- <cmd>` (never a full suite).
      - Don't end your turn while the reviews run. Wait until every one has finished.
-     - Don't run the grilling session and don't ask the user anything. Finish and commit every **Fix** first, then list each **Steer** finding with your recommended direction in your report, so the orchestrator can resolve it with the user.
+     - Don't run the grilling session and don't ask the user anything. Finish and commit every **Fix** first (re-running targeted checks through `queue.mjs`), then list each **Steer** finding with your recommended direction in your report, so the orchestrator can resolve it with the user.
      - Stage the findings files with the fix commit, so the worktree ends clean.
   5. **Report back** in place of outside-review's step 6. Include:
      - the worktree path, branch name and commit SHAs;
@@ -120,9 +128,10 @@ There is no worktree, commit, `code-review` or `outside-review` for a design tic
 As each **code builder** completes:
 
 1. **Read** its final report in full.
-2. **Merge** its branch into the integration branch, by fast-forward or merge commit.
-   - If concurrent tickets touched overlapping files, resolve the conflicts cleanly and re-run the affected checks.
-   - Confirm the commits are on the integration branch, then remove the builder's finished worktree and temporary branch.
+2. **Merge (batched when multiple finish together).** If several builders finished around the same time, merge all of their ready branches into the integration branch before running verification checks so the batch is checked once instead of once per ticket.
+   - Merge by fast-forward or merge commit. If concurrent tickets touched overlapping files, resolve conflicts cleanly.
+   - Run the affected checks on the integration branch through `queue.mjs`, **one stage per call** (`light` for lint/typecheck/targeted tests, `heavy` for full test suites/builds) so the queue is released between stages and quick builder checks aren't stuck behind a long merge check.
+   - Confirm the commits are on the integration branch, then remove each merged builder's finished worktree and temporary branch.
 3. **Questions and steer findings.** Whenever a builder reports steers—or any other question arises mid-build that would normally need the user—classify each one against the agreed spec:
    - **Stays within the agreed spec** (small ambiguities, sensible defaults, internal edge cases, naming or wiring details, minor reviewer disagreements where every option still honours the spec): batch all in-spec questions from the current completion into one read-only **advisor** `delegate_task` on `buildTicketsAdvisor` (`role: "general"`, `isolation: "shared"`, `title`: `Advisor: <ticket>`). Point it at the spec, ticket, ADRs, the finding/question, and the options, and ask for a decisive answer with a one-line rationale. Apply its answer on the integration branch (directly if trivial, or through a focused builder), post a one-line status note of the call it made, and record it for step 6. Do not interrupt the user for these.
    - **Drifts significantly from the agreed spec** (changing user-facing behaviour or contracts, cutting or adding real scope, overturning a recorded decision, breaking schemas/APIs/security boundaries, or costly/irreversible trade-offs): put these to the user in one short grilling pass, batching any that finish together.
@@ -136,7 +145,7 @@ As each **code builder** completes:
 
 Once every code ticket is merged, every design ticket approved, and every steer decision resolved:
 
-1. Run the repo's full check suite (typecheck, lint, tests, build) once on the integration branch.
+1. Run the repo's full check suite (typecheck, lint, tests, build) once on the integration branch through `queue.mjs`, one stage per call (`light` for typecheck/lint, `heavy` for full test suite/build).
 2. Confirm no builder worktrees are left over (`git worktree list`).
 3. Report to the user:
    - one line per code ticket: the ticket name, the builder thread `link` verbatim, the commits merged, and a summary of its outside review (finding counts per reviewer, and how many were fixed, left, declined and steered);

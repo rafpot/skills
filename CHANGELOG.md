@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.6.0 (2026-12-09)
+
 - **build-tickets**: added a 100% automatic, zero-dependency local queue (`skills/build-tickets/queue.mjs`) so parallel builders stop overloading your laptop's CPU and RAM when running tests, builds, or simulators/emulators. It auto-sizes concurrency to the machine (`heavy` lane is always 1 at a time; `light` lane scales 1–3 by CPU cores and RAM), waits on high CPU load or memory pressure, keeps Macs awake (`caffeinate`), reaps crashed holders by PID, and logs wait/run times. Builders now run targeted checks only (write first, then queue), reviewers stay off full test runs, and the orchestrator batches finished branches and releases the queue between check stages.
 
 ## 1.5.2 (2026-12-05)

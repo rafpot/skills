@@ -23,37 +23,15 @@ Eleven agent skills I use every day. They plan big work, build planned tickets w
 
 ## Install
 
-Pick **one** route per app. Installing both a plugin and `skills.sh` for the same app gives you every skill twice.
-
-### All providers (recommended for T3 Code: Claude + Codex + Gemini)
+Install globally once for all providers (Claude Code, Codex, Antigravity and Gemini CLI):
 
 ```bash
 npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y
 ```
 
-This installs globally into `~/.agents/skills/` (Codex and Gemini CLI) and symlinks into `~/.claude/skills/` (Claude Code) and `~/.gemini/config/skills/` (Antigravity / Gemini), so every provider in T3 Code sees the same skills with zero duplicates. Run the exact same command again any time to update all existing skills and pick up newly added ones.
+This puts the skills in `~/.agents/skills/` (Codex and Gemini CLI) and symlinks them into `~/.claude/skills/` (Claude Code) and `~/.gemini/config/skills/` (Antigravity / Gemini), so every provider in T3 Code sees the exact same skills with no duplicates.
 
 *(For a single project instead of globally, drop `-g`. If you pick individual skills, always include `rafpot-preferences`; install `outside-review` with `build-tickets`, and `research-panel`, `design-in-paper` and `pick-design` with `navigator`.)*
-
-### Claude Code only (plugin)
-
-*(Plugin installs live in Claude's private plugin cache and will **not** appear in Codex or Gemini/Antigravity threads.)*
-
-```bash
-claude plugin marketplace add rafpot/skills
-claude plugin install rafpot-skills@rafpot
-```
-
-The skills appear as `/build-tickets` and so on, or `/rafpot-skills:build-tickets` if another skill already has that name.
-
-### Codex only (plugin)
-
-*(Plugin installs live in Codex's private plugin cache and will **not** appear in Claude or Gemini/Antigravity threads.)*
-
-```bash
-codex plugin marketplace add rafpot/skills
-codex plugin add rafpot-skills@rafpot
-```
 
 ### Prerequisite: Matt Pocock's skills
 
@@ -66,14 +44,28 @@ npx -y skills add mattpocock/skills -g -a claude-code codex antigravity gemini-c
 
 ### Updating
 
-| Installed with | How to update |
-|---|---|
-| All providers (`skills.sh`, global) | `npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y` (updates every existing skill and installs any new ones across Claude, Codex, Antigravity and Gemini CLI) |
-| Project (`skills.sh`, local) | `npx -y skills add rafpot/skills -a claude-code codex antigravity gemini-cli -s '*' -y` |
-| Claude Code plugin | Auto-update is **off** for this marketplace until you turn it on: `/plugin` → **Marketplaces** → `rafpot` → enable auto-update. Or update by hand, then restart Claude Code: `claude plugin marketplace update rafpot` and `claude plugin update rafpot-skills@rafpot` |
-| Codex plugin | `codex plugin marketplace upgrade rafpot`, then restart Codex |
+Run `/rafpot-update` in T3 Code, Claude Code or Codex—it updates your install, removes any retired skills, and gives you a short plain-English summary of what's new. Or run the same install command again directly:
 
-**Or let your agent do it.** Run `/rafpot-update` in T3 Code, Claude Code or Codex. It checks how you installed, shows what it found, updates each install route, removes any retired rafpot skills, and tells you when to restart. (If you're updating from before 1.4.1 and don't have `/rafpot-update` yet, update once with the table above.)
+```bash
+npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y
+```
+
+<details>
+<summary>Migrating from an older Claude Code or Codex plugin install?</summary>
+
+Uninstall the old plugin(s) first so Claude and Codex don't show duplicate skills alongside `skills.sh`, then run the install command above. Your saved `~/.config/rafpot-skills/preferences.json` stays untouched.
+
+```bash
+# Claude Code (if installed)
+claude plugin uninstall rafpot-skills@rafpot
+claude plugin marketplace remove rafpot
+
+# Codex (if installed)
+codex plugin remove rafpot-skills@rafpot
+codex plugin marketplace remove rafpot
+```
+
+</details>
 
 What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [releases page](https://github.com/rafpot/skills/releases).
 

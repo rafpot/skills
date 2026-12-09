@@ -1,3 +1,3 @@
 interface:
   display_name: "Rafpot Reload"
-  short_description: "Reload saved rafpot-preferences and adjust this thread's active work"
+  short_description: "Reload saved rafpot-preferences or updated rafpot skills in a running thread"

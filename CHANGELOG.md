@@ -4,6 +4,9 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **rafpot-reload**: now also reloads updated `rafpot/skills` instructions from disk inside already-running threads—detects active skills from the thread (or arguments), finds the newest installed copy across skills.sh, local clones, and Claude Code/Codex plugin caches, adopts updated rules and helper scripts (such as `queue.mjs`), prompts once for any newly added preference key, and steers active builders/peers with new mid-flight rules without losing work.
+- **rafpot-update** & **rafpot-help**: updated post-update guidance and the help table to mention running `/rafpot-reload` in already-running threads.
+
 ## 1.6.0 (2026-12-09)
 
 - **build-tickets**: added a 100% automatic, zero-dependency local queue (`skills/build-tickets/queue.mjs`) so parallel builders stop overloading your laptop's CPU and RAM when running tests, builds, or simulators/emulators. It auto-sizes concurrency to the machine (`heavy` lane is always 1 at a time; `light` lane scales 1–3 by CPU cores and RAM), waits on high CPU load or memory pressure, keeps Macs awake (`caffeinate`), reaps crashed holders by PID, and logs wait/run times. Builders now run targeted checks only (write first, then queue), reviewers stay off full test runs, and the orchestrator batches finished branches and releases the queue between check stages.

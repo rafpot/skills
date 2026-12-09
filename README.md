@@ -17,7 +17,7 @@ Eleven agent skills I use every day. They plan big work, build planned tickets w
 | Have options drawn and choose between them | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
 | See how far along the work is | **progress-report** | `/progress-report` | [▶ 1:41](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a) |
 | See or change which model does what | **rafpot-preferences** | `/rafpot-preferences` | [▶ 2:25](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) |
-| Pick up changed preferences in a running thread | **rafpot-reload** | say you changed your preferences, or `/rafpot-reload` | |
+| Pick up changed preferences or updated skills in a running thread | **rafpot-reload** | say you changed preferences or updated skills, or `/rafpot-reload` | |
 | Update rafpot skills to the latest version | **rafpot-update** | `/rafpot-update` | |
 | See a quick table of all rafpot skills | **rafpot-help** | `/rafpot-help` | |
 
@@ -215,11 +215,11 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 - `/rafpot-preferences show` prints what's saved;
 - `/rafpot-preferences review sol xhigh, neon high` changes one job directly.
 
-### rafpot-reload: pick up changed preferences mid-run
+### rafpot-reload: pick up changed preferences or updated skills mid-run
 
-**What it does.** Re-reads your saved `rafpot-preferences` inside an already-running thread (`navigator`, `build-tickets`, `outside-review`, `research-panel`, `design-in-paper`, or a plain chat), validates the new models, and adjusts active work without losing progress: switches this thread and idle peer sessions in place via `t3_thread_configure`, safely pauses running subagents/peers to switch their model and resume, updates downstream models mid-flight, and adjusts concurrency limits for upcoming dispatches.
+**What it does.** Re-reads your saved `rafpot-preferences` and/or the newest installed `SKILL.md` files for whichever rafpot skills are active in an already-running thread (`navigator`, `build-tickets`, `outside-review`, `research-panel`, `design-in-paper`, or a plain chat). It resolves updated helper scripts (like `queue.mjs`), fills any newly added preference key, switches this thread and idle peer sessions in place via `t3_thread_configure`, safely pauses running subagents/peers to switch their model and resume, steers running workers with updated rules or downstream models mid-flight, and adjusts concurrency limits for upcoming dispatches.
 
-**Start:** tell the thread you changed your preferences, or run `/rafpot-reload`.
+**Start:** tell the thread you changed your preferences or updated your rafpot skills, or run `/rafpot-reload` (optionally naming a skill).
 
 ### rafpot-update: update rafpot skills
 

@@ -16,6 +16,6 @@ Print the table below verbatim. That is the entire reply—no intro, no extra li
 | **pick-design** | *(runs with design-in-paper)* | Click through and choose between options drawn in Paper. |
 | **progress-report** | `/progress-report` | Show how far along a build or map is as one bar. |
 | **rafpot-preferences** | `/rafpot-preferences` | See or change which models and limits the skills use. |
-| **rafpot-reload** | `/rafpot-reload` *(or say you changed preferences)* | Make a running thread pick up changed preferences mid-run. |
+| **rafpot-reload** | `/rafpot-reload` *(or say you changed preferences / updated skills)* | Make a running thread pick up changed preferences or updated skills mid-run. |
 | **rafpot-update** | `/rafpot-update` | Update installed rafpot skills to the latest version. |
 | **rafpot-help** | `/rafpot-help` | Show this table of rafpot skills. |

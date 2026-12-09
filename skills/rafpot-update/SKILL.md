@@ -32,7 +32,7 @@ Update the user's installed `rafpot/skills` (`github.com/rafpot/skills`) to the 
 5. **Report.**
    - Summarize what was updated where, the version change, and any local clone left for `git pull`.
    - Include a short **What's new** section summarizing the updates and new features from `CHANGELOG.md` between the user's previous version and the latest version (or the latest release if the previous version wasn't known). Write it in plain, everyday English—short bullets, no jargon, easy to understand at a glance.
-   - Tell the user to restart Claude Code or Codex, and to start new threads in T3 Code, so the update loads. If the Claude Code plugin is installed, remind them once that auto-update can be enabled under `/plugin` → **Marketplaces** → `rafpot` → enable auto-update.
+   - Tell the user to restart Claude Code or Codex, and to start new threads in T3 Code, so any new slash commands load—or run `/rafpot-reload` inside an already-running thread to pick up updated instructions without restarting it. If the Claude Code plugin is installed, remind them once that auto-update can be enabled under `/plugin` → **Marketplaces** → `rafpot` → enable auto-update.
 
 ## Retired skills
 

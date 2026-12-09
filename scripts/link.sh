@@ -2,8 +2,9 @@
 # Dev only, for working on this repo. Not an installer: users install with the plugin or skills.sh
 # (see README.md).
 #
-# Symlinks every skills/<name>/ into ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex and other
-# Agent Skills harnesses), so edits in this repo are live in the next session.
+# Symlinks every skills/<name>/ into ~/.claude/skills (Claude Code), ~/.agents/skills (Codex and
+# Gemini CLI), and ~/.gemini/config/skills (Antigravity / Gemini), so edits in this repo are live
+# in the next session.
 #
 #   scripts/link.sh            create or refresh the links
 #   scripts/link.sh --unlink   remove the links this script made
@@ -14,7 +15,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DESTS=("$HOME/.claude/skills" "$HOME/.agents/skills")
+DESTS=("$HOME/.claude/skills" "$HOME/.agents/skills" "$HOME/.gemini/config/skills")
 MODE="${1:-link}"
 refused=0
 

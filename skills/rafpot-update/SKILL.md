@@ -24,7 +24,7 @@ Update the user's installed `rafpot/skills` (`github.com/rafpot/skills`) to the 
 3. **Update each installed route.**
    - **Claude Code:** `claude plugin marketplace update rafpot`, then `claude plugin update rafpot-skills@rafpot`.
    - **Codex:** `codex plugin marketplace upgrade rafpot`. If `codex plugin list --json` still shows an older version, run `codex plugin add rafpot-skills@rafpot`.
-   - **skills.sh** (in each scope where `rafpot/skills` was found; pass `-g` for global): run `npx -y skills add rafpot/skills --skill '*' -y` (with `-g` if global). Then remove any skill that appears in both the retired list and that scope with `"source": "rafpot/skills"`, using `npx -y skills remove <name> -y` (with `-g` if global). Remove only entries whose `"source"` is `"rafpot/skills"`.
+   - **skills.sh** (in each scope where `rafpot/skills` was found; pass `-g` for global): run `npx -y skills add rafpot/skills -a claude-code codex antigravity gemini-cli -s '*' -y` (with `-g` if global; omit `claude-code` or `codex` from `-a` only if that app already uses the plugin route, to avoid duplicate skills). Then remove any skill that appears in both the retired list and that scope with `"source": "rafpot/skills"`, using `npx -y skills remove <name> -y` (with `-g` if global). Remove only entries whose `"source"` is `"rafpot/skills"`.
    - Leave `~/.config/rafpot-skills/preferences.json` untouched; saved choices carry over automatically.
 
 4. **Verify.** Re-run the step 2 checks for every updated route. This step is complete only when every updated route reports the latest version and every current skill, and zero retired `rafpot/skills` skills remain.
@@ -32,7 +32,7 @@ Update the user's installed `rafpot/skills` (`github.com/rafpot/skills`) to the 
 5. **Report.**
    - Summarize what was updated where, the version change, and any local clone left for `git pull`.
    - Include a short **What's new** section summarizing the updates and new features from `CHANGELOG.md` between the user's previous version and the latest version (or the latest release if the previous version wasn't known). Write it in plain, everyday English—short bullets, no jargon, easy to understand at a glance.
-   - Tell the user to restart Claude Code or Codex, and to start new threads in T3 Code, so any new slash commands load—or run `/rafpot-reload` inside an already-running thread to pick up updated instructions without restarting it. If the Claude Code plugin is installed, remind them once that auto-update can be enabled under `/plugin` → **Marketplaces** → `rafpot` → enable auto-update.
+   - Tell the user to restart Claude Code or Codex, and to start new threads in T3 Code, so any new slash commands load—or run `/rafpot-reload` inside an already-running thread to pick up updated instructions without restarting it. If only the Claude Code and/or Codex plugins are installed (with no global `skills.sh` install), note in one line that Gemini/Antigravity threads won't see the skills unless they switch to the all-provider global `skills.sh` route. If the Claude Code plugin is installed, remind them once that auto-update can be enabled under `/plugin` → **Marketplaces** → `rafpot` → enable auto-update.
 
 ## Retired skills
 

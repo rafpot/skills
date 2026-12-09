@@ -4,6 +4,9 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **All-provider install & update (Claude + Codex + Gemini/Antigravity)**: updated the `README.md` install and updating guides to lead with the single global `skills.sh` command (`npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y`) so Gemini/Antigravity threads see the skills too. Updated `rafpot-update` to pass all four agents (avoiding duplicates with existing plugins) and warn plugin-only users about Gemini coverage.
+- **Gemini/Antigravity skill paths**: added `~/.gemini/config/skills/` to the skill lookup paths in `rafpot-reload`, `build-tickets`, `navigator`, and `scripts/link.sh`.
+
 ## 1.6.1 (2026-12-09)
 
 - **rafpot-reload**: now also reloads updated `rafpot/skills` instructions from disk inside already-running threads—detects active skills from the thread (or arguments), finds the newest installed copy across skills.sh, local clones, and Claude Code/Codex plugin caches, adopts updated rules and helper scripts (such as `queue.mjs`), prompts once for any newly added preference key, and steers active builders/peers with new mid-flight rules without losing work.

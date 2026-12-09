@@ -14,7 +14,7 @@ Reload the user's saved `rafpot-preferences` and/or updated `rafpot/skills` inst
    - Resolve the **newest installed copy** of each active skill so plugin updates read the new version folder rather than an older cached path:
      - **Claude Code plugin:** read `~/.claude/plugins/installed_plugins.json` for `rafpot-skills@rafpot`'s current `installPath` (`<installPath>/skills/<skill>/`).
      - **Codex plugin:** check `codex plugin list --json` or the highest semver folder under `~/.codex/plugins/cache/*/rafpot-skills/*/skills/<skill>/`.
-     - **skills.sh / local clone:** check `.claude/skills/<skill>/`, `.agents/skills/<skill>/`, `~/.claude/skills/<skill>/`, and `~/.agents/skills/<skill>/`.
+     - **skills.sh / local clone:** check `.claude/skills/<skill>/`, `.agents/skills/<skill>/`, `~/.claude/skills/<skill>/`, `~/.agents/skills/<skill>/`, and `~/.gemini/config/skills/<skill>/`.
      - If multiple routes exist, prefer the one matching the current harness (or the highest version in its sibling `.claude-plugin/plugin.json`).
    - Re-read each active skill's `SKILL.md` in full, and record the **absolute** paths of any helper scripts beside it (such as `queue.mjs` in `build-tickets` or `prefs.mjs` in `rafpot-preferences`).
    - Adopt the updated rules and script paths for all upcoming steps and dispatches in this thread.

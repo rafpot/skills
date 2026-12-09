@@ -26,7 +26,7 @@ Navigator runs a [wayfinder](https://github.com/mattpocock/skills) map from this
    When the user says resume, call `orchestrator_capabilities` again, name the model this thread is now on in one line, and continue from step 3 whichever it is. Ask only once per run.
 3. **Find wayfinder.** `wayfinder` can only be started by the user, so read its file instead. Look for `wayfinder/SKILL.md` in these places, in order, and record the absolute path:
    - `.claude/skills/wayfinder/` and `.agents/skills/wayfinder/` in the project;
-   - `~/.claude/skills/wayfinder/` and `~/.agents/skills/wayfinder/`;
+   - `~/.claude/skills/wayfinder/`, `~/.agents/skills/wayfinder/` and `~/.gemini/config/skills/wayfinder/`;
    - the installed `mattpocock-skills` plugin. Its `installPath` is in `~/.claude/plugins/installed_plugins.json`; the file is under `skills/engineering/wayfinder/` there.
    - Codex's plugin cache, `~/.codex/plugins/cache/*/mattpocock-skills/*/skills/engineering/wayfinder/`.
 

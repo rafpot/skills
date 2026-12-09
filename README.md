@@ -23,9 +23,21 @@ Eleven agent skills I use every day. They plan big work, build planned tickets w
 
 ## Install
 
-Pick **one** route per app. Installing both gives you every skill twice.
+Pick **one** route per app. Installing both a plugin and `skills.sh` for the same app gives you every skill twice.
 
-### Claude Code
+### All providers (recommended for T3 Code: Claude + Codex + Gemini)
+
+```bash
+npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y
+```
+
+This installs globally into `~/.agents/skills/` (Codex and Gemini CLI) and symlinks into `~/.claude/skills/` (Claude Code) and `~/.gemini/config/skills/` (Antigravity / Gemini), so every provider in T3 Code sees the same skills with zero duplicates. Run the exact same command again any time to update all existing skills and pick up newly added ones.
+
+*(For a single project instead of globally, drop `-g`. If you pick individual skills, always include `rafpot-preferences`; install `outside-review` with `build-tickets`, and `research-panel`, `design-in-paper` and `pick-design` with `navigator`.)*
+
+### Claude Code only (plugin)
+
+*(Plugin installs live in Claude's private plugin cache and will **not** appear in Codex or Gemini/Antigravity threads.)*
 
 ```bash
 claude plugin marketplace add rafpot/skills
@@ -34,21 +46,14 @@ claude plugin install rafpot-skills@rafpot
 
 The skills appear as `/build-tickets` and so on, or `/rafpot-skills:build-tickets` if another skill already has that name.
 
-### Codex
+### Codex only (plugin)
+
+*(Plugin installs live in Codex's private plugin cache and will **not** appear in Claude or Gemini/Antigravity threads.)*
 
 ```bash
 codex plugin marketplace add rafpot/skills
 codex plugin add rafpot-skills@rafpot
 ```
-
-### Everyone else (skills.sh)
-
-```bash
-npx skills add rafpot/skills        # into the current project
-npx skills add rafpot/skills -g     # for all projects
-```
-
-If you pick individual skills, always include `rafpot-preferences`. Install `outside-review` with `build-tickets`, and `research-panel`, `design-in-paper` and `pick-design` with `navigator`.
 
 ### Prerequisite: Matt Pocock's skills
 
@@ -56,16 +61,17 @@ If you pick individual skills, always include `rafpot-preferences`. Install `out
 - `navigator` runs his `wayfinder`, and needs his issue-tracker setup (`/setup-matt-pocock-skills`).
 
 ```bash
-npx skills add mattpocock/skills
+npx -y skills add mattpocock/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y
 ```
 
 ### Updating
 
 | Installed with | How to update |
 |---|---|
-| Claude Code | Auto-update is **off** for this marketplace until you turn it on: `/plugin` → **Marketplaces** → `rafpot` → enable auto-update. Or update by hand, then restart Claude Code: `claude plugin marketplace update rafpot` and `claude plugin update rafpot-skills@rafpot` |
-| Codex | `codex plugin marketplace upgrade rafpot`, then restart Codex |
-| skills.sh | `npx skills update`. A version that adds or renames skills needs `npx skills add rafpot/skills` again (add `-g` if you installed globally); the CHANGELOG says when |
+| All providers (`skills.sh`, global) | `npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y` (updates every existing skill and installs any new ones across Claude, Codex, Antigravity and Gemini CLI) |
+| Project (`skills.sh`, local) | `npx -y skills add rafpot/skills -a claude-code codex antigravity gemini-cli -s '*' -y` |
+| Claude Code plugin | Auto-update is **off** for this marketplace until you turn it on: `/plugin` → **Marketplaces** → `rafpot` → enable auto-update. Or update by hand, then restart Claude Code: `claude plugin marketplace update rafpot` and `claude plugin update rafpot-skills@rafpot` |
+| Codex plugin | `codex plugin marketplace upgrade rafpot`, then restart Codex |
 
 **Or let your agent do it.** Run `/rafpot-update` in T3 Code, Claude Code or Codex. It checks how you installed, shows what it found, updates each install route, removes any retired rafpot skills, and tells you when to restart. (If you're updating from before 1.4.1 and don't have `/rafpot-update` yet, update once with the table above.)
 

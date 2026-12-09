@@ -48,7 +48,7 @@ Do all of this before any builder starts.
 3. **Find outside-review and `queue.mjs`.** Record the **absolute** path to `queue.mjs` beside this `SKILL.md`. Then look for the folder containing outside-review's `SKILL.md` and `BRIEF-TEMPLATE.md`, in this order:
    - `../outside-review/` beside this skill's folder;
    - `.claude/skills/outside-review/` and `.agents/skills/outside-review/` in the project;
-   - `~/.claude/skills/outside-review/` and `~/.agents/skills/outside-review/`;
+   - `~/.claude/skills/outside-review/`, `~/.agents/skills/outside-review/` and `~/.gemini/config/skills/outside-review/`;
    - the `outside-review` folder of the installed `rafpot-skills` plugin.
 
    Record its **absolute** path. If it's missing, stop: "build-tickets needs outside-review from the same package. Install it too."

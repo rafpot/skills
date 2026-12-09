@@ -33,6 +33,33 @@ This puts the skills in `~/.agents/skills/` (Codex and Gemini CLI) and symlinks 
 
 *(For a single project instead of globally, drop `-g`. If you pick individual skills, always include `rafpot-preferences`; install `outside-review` with `build-tickets`, and `research-panel`, `design-in-paper` and `pick-design` with `navigator`.)*
 
+### Or paste this into a new thread
+
+Let an agent clean up any old Claude/Codex plugin installs, install globally for all providers, and verify every provider has the skills:
+
+````text
+Set up rafpot/skills (github.com/rafpot/skills) globally for all providers (Claude Code, Codex, Antigravity and Gemini CLI). Work through these steps in order:
+
+1. Check for old provider-specific plugin installs and remove them so there are no duplicates (skip any command that isn't installed):
+   - Claude Code: check `claude plugin list --json` for `rafpot-skills@rafpot`. If found, run `claude plugin uninstall rafpot-skills@rafpot` and `claude plugin marketplace remove rafpot`.
+   - Codex: check `codex plugin list --json` for `rafpot-skills`. If found, run `codex plugin remove rafpot-skills@rafpot` and `codex plugin marketplace remove rafpot`.
+   - If any rafpot skills are symlinked to a local git clone, stop and ask me before changing them.
+
+2. Install all rafpot skills globally for every provider with one command:
+   `npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y`
+   Remove any retired rafpot skill (`preferences`) if its source is `rafpot/skills` (`npx -y skills remove preferences -g -y`). Leave `~/.config/rafpot-skills/preferences.json` untouched.
+
+3. Verify all providers have every current skill:
+   - Read `https://raw.githubusercontent.com/rafpot/skills/main/.claude-plugin/plugin.json` for the latest version and skill list.
+   - Confirm every skill in that list exists in:
+     - `~/.agents/skills/` (Codex & Gemini CLI)
+     - `~/.claude/skills/` (Claude Code)
+     - `~/.gemini/config/skills/` (Antigravity / Gemini)
+   - Confirm neither `claude plugin list --json` nor `codex plugin list --json` still lists `rafpot-skills`.
+
+4. Report what was removed, what version and skills are installed, confirm whether all providers match, and remind me to start new threads in T3 Code (or restart Claude Code / Codex) so the skills load.
+````
+
 ### Prerequisite: Matt Pocock's skills
 
 - `build-tickets` and `outside-review` call his `tdd`, `code-review`, `grilling` and `domain-modeling`.
@@ -49,23 +76,6 @@ Run `/rafpot-update` in T3 Code, Claude Code or Codex—it updates your install,
 ```bash
 npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y
 ```
-
-<details>
-<summary>Migrating from an older Claude Code or Codex plugin install?</summary>
-
-Uninstall the old plugin(s) first so Claude and Codex don't show duplicate skills alongside `skills.sh`, then run the install command above. Your saved `~/.config/rafpot-skills/preferences.json` stays untouched.
-
-```bash
-# Claude Code (if installed)
-claude plugin uninstall rafpot-skills@rafpot
-claude plugin marketplace remove rafpot
-
-# Codex (if installed)
-codex plugin remove rafpot-skills@rafpot
-codex plugin marketplace remove rafpot
-```
-
-</details>
 
 What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [releases page](https://github.com/rafpot/skills/releases).
 

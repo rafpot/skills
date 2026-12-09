@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.7.0 (2026-12-09)
+
 - **build-tickets — frozen scope & 3-bucket anti-bloat rules**:
   - Preflight now pins the exact ticket IDs for the run (skipping `follow-up`-labelled tickets unless explicitly requested) and flags any un-sliced umbrella epics or tickets waiting on an unapproved design once up front.
   - Builders are forbidden from creating tracker issues. Mid-run out-of-scope discoveries sort strictly into three buckets: **Drop (`Leave`)** for immaterial noise (never ticketed); **Defer (`follow-up` + optional `candidate`)** deduplicated and filed automatically at merge time (one issue per root cause, overflowing past ~20 into a single digest issue, with genuinely helpful feature improvements tagged `candidate` for one optional second-pass offer at Step 6, hard-capped at one second pass); and **Admit (P1 / missing end-to-end glue only)** autonomously behind a hard circuit breaker (`max(3, ceil(15% of pinned))`).

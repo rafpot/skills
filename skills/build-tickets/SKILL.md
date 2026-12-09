@@ -31,7 +31,16 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
   - `node "<queue.mjs>" light [--label "<name>"] -- <cmd>` (or `--sh "<cmd>"`) for single test files, targeted unit tests, typecheck, and lint;
   - `node "<queue.mjs>" heavy [--label "<name>"] -- <cmd>` for full test suites, full builds, simulators, emulators, and Docker.
   It auto-sizes concurrency to the machine's CPU, RAM, and load (`heavy` is always 1 at a time; `light` scales 1–3 by machine power), keeps Macs awake while running, and cleans up dead PIDs automatically. No configuration or user prompt needed.
-- **Task graph, scheduled autonomously.** Respect `Blocked by` edges and work the unblocked **frontier**. Choose the execution order and batching yourself, without asking the user. Prioritise tickets on the critical path (the ones that unblock the most downstream work), and group low-overlap tickets together when more than `maxBuilders` are ready.
+- **Task graph, scheduled autonomously within a frozen run scope.** Respect `Blocked by` edges and work the unblocked **frontier** strictly from the ticket IDs pinned in step 2 (plus any Bucket 3 admissions). Choose the execution order and batching yourself, without asking the user. Prioritise tickets on the critical path (the ones that unblock the most downstream work), and group low-overlap tickets together when more than `maxBuilders` are ready.
+- **3-bucket rule for mid-run discoveries (no ticket bloat).** Builders **never** create GitHub or tracker issues—they report out-of-scope discoveries back to this orchestrator, which sorts them into three strict buckets:
+  1. **Drop (`Leave`):** immaterial findings (synthetic/extreme inputs, theoretical races, safe-failure polish) → dropped, **never** ticketed.
+  2. **Defer (`follow-up`, optional `candidate`):** real non-blocking out-of-scope bugs, pre-existing flakes, or worthwhile improvements → deduplicate against open issues first (comment on an existing issue instead of duplicating), then file **one `follow-up` issue per root cause** linked to the surfacing ticket. Never auto-dispatch it in this run, and skip `follow-up`-labelled tickets in future runs unless explicitly requested. If a single run exceeds ~20 `follow-up` issues, append any extras as checklist lines on one `"Follow-ups from <run>"` digest issue. If a `follow-up` would **genuinely improve the feature this run is building** (new scope, not broken without it), also tag it `candidate` for one optional second-pass prompt at step 6. **Generation cap:** a second-pass run on chosen `candidate`s may file `follow-up`s, but must **never** tag new `candidate`s or offer a third pass.
+  3. **Admit into THIS run (P1 / missing glue only):** ONLY genuine **P1s** (blocks an in-scope ticket, crashes in normal use, loses/corrupts data, or opens a security/auth hole) or **missing glue** directly required for an in-scope ticket to work end-to-end. Admitted autonomously up to a **hard circuit breaker** of `max(3, ceil(0.15 * pinnedCount))` admitted tickets per run; past that cap, hold new admissions and ask the user while independent pinned tickets keep running.
+- **3-tier outside-review ladder & clean quota fallback.** (Applies inside `build-tickets` only; standalone `/outside-review` always runs all saved reviewers.) Classify every code ticket's review tier in step 2—**never** let the builder self-certify a ticket as trivial:
+  - **Tier 0 (`trivial`):** copy/text tweaks, pure CSS/layout polish, docs/config, or tiny mechanical renames (labelled `trivial` at planning time or classified by this orchestrator at step 2) → **0 outside reviewers** (Builder → `code-review` 2 self-review subagents → done). Protected by a **diff tripwire**: if the finished diff touches logic, state, data, auth, schema, or APIs, or exceeds ~80 changed lines or 3 non-doc files, escalate automatically to **Tier 1 (1 outside reviewer)**.
+  - **Tier 1 (`standard`):** normal UI components/states, straightforward wiring/plumbing, or isolated bug fixes → **1 outside reviewer**, chosen **round-robin** across the resolved `review` models so weekly quota drains evenly (falling back to the next reviewer if one hits quota).
+  - **Tier 2 (`high-risk`):** auth/permissions, security/crypto, payments/billing, DB schema/migrations, data deletion/retention, sync/concurrency/queues, public API contracts, core domain logic, or large cross-cutting changes → **all saved outside reviewers**.
+  - **Quota fallback:** if a reviewer hits quota/rate limits mid-run and another reviewer is available, finish Tier 1 tickets with the remaining reviewer and **never** create a post-merge "owed review" queue. Only pause/flag to the user on a Tier 2 ticket where a reviewer could not run.
 - **Sparse context pointers.** Pass builders pointers to the spec, ticket, ADRs, research notes and relevant commits rather than duplicating prose.
 - **The orchestrator:** this main thread should run on the user's `buildTicketsOrchestrate` model from `rafpot-preferences`. A skill can't choose its own thread's model, so step 1 checks it.
 - **In-spec questions vs. spec drift:** minor questions and steer findings that stay within the agreed spec go to a read-only **advisor** subagent (`buildTicketsAdvisor`) rather than interrupting the user. Only questions that drift significantly from the agreed spec go to the user.
@@ -63,10 +72,15 @@ Do all of this before any builder starts.
 
 ### 2. Map the frontier and pin the branch
 
-1. Read the spec, the tickets (GitHub or tracker issues, or `.scratch/<slug>/issues/*.md`) and any planning context from this thread. Read enough to build the dependency graph and identify every unblocked **frontier** ticket. Honour any ticket subset passed in the arguments.
-2. Pin the **integration branch**: the current feature branch. If you're on `main` or `master`, create a feature branch first. Record its name and `HEAD` SHA.
+1. Read the spec, the tickets (GitHub or tracker issues, or `.scratch/<slug>/issues/*.md`) and any planning context from this thread. Read enough to build the dependency graph and identify every unblocked **frontier** ticket.
+   - Honour any ticket subset passed in the arguments.
+   - **Skip `follow-up`-labelled tickets by default** unless the user explicitly requested them (by ticket ID or label) in the arguments.
+   - **Pin the run's ticket IDs** (the frozen scope) and record `pinnedCount` (which sets the Bucket 3 circuit breaker at `max(3, ceil(0.15 * pinnedCount))`). Note whether this run is a first-pass run or a second-pass `candidate` run (second-pass runs enforce the generation cap: no new `candidate`s, no third pass).
+2. **Assign each code ticket's review tier** (`trivial`, `standard`, or `high-risk`) using the 3-tier ladder above, honouring any `trivial` label from planning. For `standard` tickets (and as the diff-tripwire fallback for `trivial` tickets), assign reviewers **round-robin** across the resolved `review` models.
+3. **Preflight umbrella-epic check (once before dispatching).** Scan the pinned tickets for any that look like an **un-sliced umbrella epic** (a large multi-feature ticket not yet broken into concrete implementation tickets) or **depend on an unapproved design**. If any exist, flag them once up front and ask whether to build as-is, split first, or park as `follow-up` before starting builders.
+4. Pin the **integration branch**: the current feature branch. If you're on `main` or `master`, create a feature branch first. Record its name and `HEAD` SHA.
 
-**Done when:** the ticket graph, initial frontier and integration branch are pinned.
+**Done when:** the frozen ticket set, review tiers, initial frontier and integration branch are pinned, and any preflight umbrella-epic flags are resolved.
 
 ### 3. Dispatch frontier builders (at most `maxBuilders` active)
 
@@ -85,10 +99,10 @@ Builders start with no history from this thread, so the brief must carry everyth
   - the ticket identifier or path, the spec or plan path, the integration branch name and the ticket's **base SHA**;
   - the key docs: `AGENTS.md`, `CONTEXT.md`, ADRs, research notes;
   - any decisions made in this thread that aren't written in the ticket yet.
-- **Resolved models:** the review models from step 1, written as the run's typed reviewers (model and level), so the builder's outside-review uses exactly these. A builder never asks the user and never changes preferences; if anything is missing it reports a blocker.
+- **Resolved models & review tier:** the ticket's assigned review tier (`trivial`, `standard`, or `high-risk`) and its resolved reviewer(s) from step 2 (for `trivial`, state that outside review is skipped unless the diff tripwire triggers, and include the single round-robin fallback reviewer; for `standard`, include the assigned round-robin reviewer plus any backup reviewer for quota fallback; for `high-risk`, include all resolved reviewers). A builder never asks the user, never changes preferences, and **never creates GitHub or tracker issues**; if anything is missing it reports a blocker.
 - **Skill names:** the exact names recorded in step 1 for `tdd` and `code-review`.
 - **Outside-review & queue files:** the absolute paths to `queue.mjs` (from this skill's folder) and to `SKILL.md`, `BRIEF-TEMPLATE.md` and `example-findings.md` in outside-review's folder.
-- **Authorisation:** state plainly that the builder is authorised, and required, to spawn subagents and delegates for its code review and its outside reviews.
+- **Authorisation:** state plainly that the builder is authorised, and required, to spawn subagents and delegates for its code review and (when applicable) its outside reviews.
 - **The required workflow, in exactly this order:**
   1. **Build test-first (targeted checks only, through `queue.mjs`).** Call the Skill tool with the recorded `tdd` name and follow it for this ticket. Take the seams to test from the ticket and spec, and don't pause to confirm them with the user; a builder never asks the user anything.
      - **Write first, then queue:** finish writing your code and tests before grabbing a queue slot rather than running checks after every tiny edit.
@@ -96,18 +110,25 @@ Builders start with no history from this thread, so the brief must carry everyth
      - **Wrap every local build, test, typecheck, lint, or simulator/emulator command in `queue.mjs`:** `node "<queue.mjs>" light --label "<ticket> <check>" -- <cmd>` for targeted tests/typecheck/lint, or `heavy` for full builds/simulators/emulators (and shut down any simulator or emulator before exiting).
   2. **Commit** the ticket work, staging files by path, so the review sees a non-empty `base...HEAD`.
   3. **Self-review.** Call the Skill tool with the recorded `code-review` name, with the ticket's base SHA as the fixed point. Point it at the ticket and spec in this brief as the source of truth, rather than at an issue-tracker setup. Fix every valid finding, re-run the affected targeted checks through `queue.mjs`, and commit.
-  4. **Outside review.** Read outside-review's `SKILL.md` at the absolute path given, and follow its steps 0 to 5 for this ticket, using the ticket's base SHA and the reviewers given. Because you're a builder and not the main thread, these overrides apply:
-     - Launch the reviews with `isolation: "shared"` so they read your worktree.
-     - Tell reviewers to inspect code and diffs rather than running full test suites; if a reviewer needs to run a targeted test to verify a suspected bug, it must run through `node "<queue.mjs>" light -- <cmd>` (never a full suite).
-     - Don't end your turn while the reviews run. Wait until every one has finished.
-     - Don't run the grilling session and don't ask the user anything. Finish and commit every **Fix** first (re-running targeted checks through `queue.mjs`), then list each **Steer** finding with your recommended direction in your report, so the orchestrator can resolve it with the user.
-     - Stage the findings files with the fix commit, so the worktree ends clean.
+  4. **Outside review (by tier).**
+     - **If assigned `trivial`:** inspect `git diff --stat <base>...HEAD` and the changed files against the **diff tripwire**. If the diff stays purely trivial (copy/CSS/docs/config/mechanical, no logic, state, data, auth, schema, or API changes, and at most ~80 changed lines across at most 3 non-doc files), skip outside review and go straight to step 5. If it trips, escalate automatically to `standard` using the provided single fallback reviewer and run outside review below.
+     - **If assigned `standard`, `high-risk`, or escalated from `trivial`:** read outside-review's `SKILL.md` at the absolute path given, and follow its steps 0 to 5 for this ticket, using the ticket's base SHA and the assigned reviewer(s). Because you're a builder and not the main thread, these overrides apply:
+       - Launch the reviews with `isolation: "shared"` so they read your worktree.
+       - Tell reviewers to inspect code and diffs rather than running full test suites; if a reviewer needs to run a targeted test to verify a suspected bug, it must run through `node "<queue.mjs>" light -- <cmd>` (never a full suite).
+       - Don't end your turn while the reviews run. Wait until every one has finished.
+       - **Hard cap of 3 rounds max** (never a 4th round; round-2+ fixes never spin off non-P1 tickets).
+       - **Quota fallback:** if a reviewer fails due to quota/rate limits, never invent a post-merge owed review—for `standard`, retry once with the backup reviewer if one was provided; for `high-risk`, finish with the remaining reviewer(s) and flag the quota-skipped reviewer in your report.
+       - Don't run the grilling session and don't ask the user anything. Finish and commit every **Fix** first (re-running targeted checks through `queue.mjs`). Classify immaterial noise as **Leave** (never ticketed), already-tracked items as **Decline**, real non-blocking out-of-scope discoveries as **Follow-up** (never create tracker issues yourself), and only genuine in-scope direction choices (or blocking P1s) as **Steer** with your recommended direction.
+       - Stage the findings files with the fix commit, so the worktree ends clean.
   5. **Report back** in place of outside-review's step 6. Include:
      - the worktree path, branch name and commit SHAs;
+     - the review tier actually run (noting if the diff tripwire escalated a `trivial` ticket, and any quota-skipped reviewer);
      - the check counts;
-     - one line per finding: `<reviewer>:<ID> — <Fix|Leave|Decline|Steer> — <brief note or reason>`;
-     - the finding count per reviewer;
-     - any open **Steer** findings.
+     - one line per finding: `<reviewer>:<ID> — <Fix|Leave|Decline|Follow-up|Steer> — <brief note or reason>`;
+     - the finding count per reviewer (or `self-review only` for untripped `trivial`);
+     - any `Follow-up` items (root cause, file/location, and whether it would genuinely improve the feature this run is building vs. general backlog);
+     - any potential **P1 / missing-glue** blocker (if one stops an in-scope ticket from working end-to-end);
+     - any open in-scope **Steer** findings.
 
 ### 4b. Design brief (`paper` tickets)
 
@@ -128,27 +149,36 @@ There is no worktree, commit, `code-review` or `outside-review` for a design tic
 As each **code builder** completes:
 
 1. **Read** its final report in full.
-2. **Merge (batched when multiple finish together).** If several builders finished around the same time, merge all of their ready branches into the integration branch before running verification checks so the batch is checked once instead of once per ticket.
+2. **Merge & verify worktree cleanup (batched when multiple finish together).** If several builders finished around the same time, merge all of their ready branches into the integration branch before running verification checks so the batch is checked once instead of once per ticket.
+   - If a `trivial` ticket skipped outside review, spot-check its diff against the tripwire first; if it tripped and wasn't escalated, run a focused 1-reviewer pass before merging.
    - Merge by fast-forward or merge commit. If concurrent tickets touched overlapping files, resolve conflicts cleanly.
    - Run the affected checks on the integration branch through `queue.mjs`, **one stage per call** (`light` for lint/typecheck/targeted tests, `heavy` for full test suites/builds) so the queue is released between stages and quick builder checks aren't stuck behind a long merge check.
-   - Confirm the commits are on the integration branch, then remove each merged builder's finished worktree and temporary branch.
-3. **Questions and steer findings.** Whenever a builder reports steers—or any other question arises mid-build that would normally need the user—classify each one against the agreed spec:
-   - **Stays within the agreed spec** (small ambiguities, sensible defaults, internal edge cases, naming or wiring details, minor reviewer disagreements where every option still honours the spec): batch all in-spec questions from the current completion into one read-only **advisor** `delegate_task` on `buildTicketsAdvisor` (`role: "general"`, `isolation: "shared"`, `title`: `Advisor: <ticket>`). Point it at the spec, ticket, ADRs, the finding/question, and the options, and ask for a decisive answer with a one-line rationale. Apply its answer on the integration branch (directly if trivial, or through a focused builder), post a one-line status note of the call it made, and record it for step 6. Do not interrupt the user for these.
-   - **Drifts significantly from the agreed spec** (changing user-facing behaviour or contracts, cutting or adding real scope, overturning a recorded decision, breaking schemas/APIs/security boundaries, or costly/irreversible trade-offs): put these to the user in one short grilling pass, batching any that finish together.
-     - Call the Skill tool twice, first for the recorded `grilling` name, then for `domain-modeling`.
-     - Each question names the finding, why it drifts from the spec, and your recommended direction.
-     - **Keep advancing unrelated work** while waiting for the user: hold only tickets that depend on the pending decision, and keep dispatching independent unblocked tickets up to `maxBuilders`.
-     - Once the user decides, apply the decisions on the integration branch (directly if trivial, or through a focused builder) before unlocking dependent tickets.
-4. **Advance.** Mark the ticket complete in the tracker or local ticket file, recompute the unblocked frontier, and dispatch new builders and design workers straight away, keeping no more than `maxBuilders` active. End the turn whenever builders are still running.
+   - Confirm the commits are on the integration branch, then explicitly remove each merged builder's worktree and temporary branch (`git worktree remove <path>`, `git branch -d <branch>`, and `git worktree prune`), and verify with `git worktree list` that each merged worktree is gone—report immediately if removal fails.
+3. **Mid-run discoveries, P1 admissions, and steers.** Process everything the builder reported without breaking the scope freeze:
+   - **`Leave` and `Decline`:** closed—never file a ticket.
+   - **`Follow-up` (Bucket 2, zero mid-run pause):** for each real non-blocking out-of-scope discovery, search open tracker issues first and comment on an existing issue if it's the same root cause. Otherwise file **one issue per root cause** labelled `follow-up` and linked to the surfacing ticket—never add it to the active run. Once a run has filed ~20 `follow-up` issues, append any extras as checklist lines on a single `"Follow-ups from <run>"` digest issue. If a `follow-up` would genuinely improve the feature this run is building (and this is not already a second-pass `candidate` run), also tag it `candidate` and record it for step 6.
+   - **P1 / missing-glue admissions (Bucket 3):** if a builder reports a genuine P1 (blocks an in-scope ticket, normal-use crash, data loss/corruption, security/auth hole) or missing end-to-end glue (use `buildTicketsAdvisor` if borderline), check the **circuit breaker** (`admitted < max(3, ceil(0.15 * pinnedCount))`). Under the cap, file/pin the ticket and admit it to the active frontier autonomously. Once the cap is reached, hold any further admissions and add them to the user question queue while independent pinned tickets keep running.
+   - **In-scope questions, `Steer` findings, and Tier 2 quota flags:** classify each against the agreed spec:
+     - **Stays within the agreed spec** (small ambiguities, sensible defaults, internal edge cases, naming or wiring details, minor reviewer disagreements where every option still honours the spec): batch all in-spec questions from the current completion into one read-only **advisor** `delegate_task` on `buildTicketsAdvisor` (`role: "general"`, `isolation: "shared"`, `title`: `Advisor: <ticket>`). Point it at the spec, ticket, ADRs, the finding/question, and the options, and ask for a decisive answer with a one-line rationale. Apply its answer on the integration branch (directly if trivial, or through a focused builder), post a one-line status note of the call it made, and record it for step 6. Do not interrupt the user for these.
+     - **Drifts significantly from the agreed spec** (changing user-facing behaviour or contracts, cutting or adding real scope, overturning a recorded decision, breaking schemas/APIs/security boundaries, costly/irreversible trade-offs, or a Tier 2 ticket where a reviewer hit quota): put these to the user in one short grilling pass, batching any that finish together.
+       - Call the Skill tool twice, first for the recorded `grilling` name, then for `domain-modeling`.
+       - Each question names the finding, why it drifts from the spec (or hit a cap/quota), and your recommended direction.
+       - **Keep advancing unrelated work** while waiting for the user (including overnight): hold only tickets that depend on the pending decision, and keep dispatching independent unblocked tickets up to `maxBuilders`.
+       - Once the user decides, apply the decisions on the integration branch (directly if trivial, or through a focused builder) before unlocking dependent tickets.
+4. **Advance.** Mark the ticket complete in the tracker or local ticket file, recompute the unblocked frontier **strictly from the pinned ticket set** (plus any admitted Bucket 3 tickets—never `follow-up`s), and dispatch new builders and design workers straight away, keeping no more than `maxBuilders` active.
+   - End the turn whenever builders are still running.
+   - **Overnight / idle consolidation:** if no unblocked pinned tickets remain and one or more user questions (spec-drift steers, circuit-breaker admissions, or Tier 2 quota holds) are still unanswered, post **one clean consolidated summary** of every pending question and wait for the user.
 
 ### 6. Final verification and summary
 
-Once every code ticket is merged, every design ticket approved, and every steer decision resolved:
+Once every pinned code ticket (and any admitted Bucket 3 ticket) is merged, every design ticket approved, and every steer decision resolved:
 
 1. Run the repo's full check suite (typecheck, lint, tests, build) once on the integration branch through `queue.mjs`, one stage per call (`light` for typecheck/lint, `heavy` for full test suite/build).
 2. Confirm no builder worktrees are left over (`git worktree list`).
 3. Report to the user:
-   - one line per code ticket: the ticket name, the builder thread `link` verbatim, the commits merged, and a summary of its outside review (finding counts per reviewer, and how many were fixed, left, declined and steered);
-   - one line per advisor decision (if any): the ticket, question/finding, chosen answer, and rationale;
+   - one line per code ticket: the ticket name, its review tier (noting any tripwire escalation or quota-skipped reviewer), the builder thread `link` verbatim, the commits merged, and a summary of its outside review (finding counts per reviewer, and how many were fixed, left, declined, marked follow-up and steered);
+   - one line per advisor decision and any admitted Bucket 3 ticket (if any);
    - one line per design ticket: the ticket name, the worker thread `link`, the Paper page, and the approved artboards;
+   - the `follow-up` issues filed (or the digest issue), if any;
    - the integration branch name, its `HEAD` SHA, and the final check counts.
+4. **Optional second pass on `candidate`s (first-pass runs only).** If any `follow-up` issues were tagged `candidate` and this run is not already a second pass, list just those candidates with a brief recommendation for each and ask once: **"Build any of these candidates as a focused second pass?"** If the user picks any, start a fresh frozen run on exactly those ticket IDs with the **generation cap** active (it may file `follow-up`s, but must never tag new `candidate`s or offer a third pass).

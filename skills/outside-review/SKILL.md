@@ -29,7 +29,9 @@ The reviewers are for important bugs. A finding is **material** when one of thes
 - it loses or corrupts data;
 - it lets someone do or see what they shouldn't.
 
-Judge by who really uses the product and how many of them there are. A reviewer's P1 or P2 is its opinion; whether a finding is material is your call. A correct finding can be immaterial: a theoretical race, an input nobody produces, polish on a path that already fails safely. When reviewers rank the same issue differently, that doesn't decide anything. Apply the material bar yourself.
+Judge by who really uses the product and how many of them there are. A reviewer's P1 or P2 is its opinion; whether a finding is material is your call. A correct finding can be immaterial: a theoretical race, synthetic or extreme inputs nobody produces (such as multi-megabyte text fields or contrived clock jumps), browser-fallback or visual polish on a path that already fails safely, or speculative test/spec hygiene. When reviewers rank the same issue differently, that doesn't decide anything. Apply the material bar yourself.
+
+**A `Leave` is closed and forgotten.** Never file a follow-up ticket for an immaterial finding "just in case".
 
 ## 1. Pin the work
 
@@ -65,16 +67,20 @@ Make one `delegate_task` call per reviewer, all in the same turn so the reviews 
 - `title`: `<Model name> review: <work>`;
 - `task`: "Read the review brief at `<absolute brief path>` and follow it exactly. The worktree is `<absolute repo path>`. Write your findings to `<absolute findings path for this reviewer>`. Do not read or write any other reviewer's findings file. End by replying with that path and your count per severity."
 
-Tell the user which reviews are running, then end the turn. Each reviewer's completion wakes this thread. Until every reviewer has finished, note who has and end the turn again. A reviewer that fails, is cancelled, or finishes without writing its file is reported to the user. Ask whether to rerun it or continue with the findings that exist.
+Tell the user which reviews are running, then end the turn. Each reviewer's completion wakes this thread. Until every reviewer has finished, note who has and end the turn again.
+
+- **Quota or rate-limit failure:** if a reviewer fails due to quota/rate limits and at least one other reviewer completed, **never** create a post-merge "owed review" backlog. On routine or standard work, proceed with the remaining reviewer(s) and note the skipped reviewer in the report. On high-risk work (auth/permissions, security/crypto, payments, DB schema/migrations, data deletion/retention, sync/concurrency, or public API contracts), report it to the user (or to the orchestrator when running as a builder) to decide whether to wait/rerun or accept the remaining review(s).
+- **Other failures:** a reviewer that crashes, is cancelled, or finishes without writing its findings file is reported to the user (ask whether to rerun it or continue with the findings that exist; as a builder, report a blocker).
 
 ## 4. Act on the findings
 
 Read every findings file in full. Merge them into one list. Where reviewers report the same defect, treat it as one finding and cite every ID (for example `gpt-6.2-sol:P1-1 / gemini-4-neon:P2-3`). Agreement between reviewers is evidence, not proof. With a single reviewer, its list is the merged list. Then sort every finding (P1, P2, P3 and each "Question for the authors"):
 
-- **Fix**: the finding is material, and the fix restores what the spec, plan, ticket, legacy reference or a standing decision already says. No new direction. Fix it, with a regression test where the finding names a scenario.
-- **Leave**: the finding is correct but immaterial. Note in one line why nobody would meet it; no code change.
-- **Decline**: the finding contradicts a recorded decision, or doesn't reproduce. Note why; no code change.
-- **Steer**: acting on it means choosing a new direction. That covers changing spec or plan behaviour, overturning a decision, trading one product behaviour against another, and pulling in another ticket's scope. The reviewers' open questions land here unless the sources already answer them. When reviewers recommend conflicting fixes for the same finding, that's a steer too, unless the sources settle it.
+- **Fix**: the finding is material and in-scope, and the fix restores what the spec, plan, ticket, legacy reference or a standing decision already says. No new direction. Fix it, with a regression test where the finding names a scenario.
+- **Leave**: the finding is correct but immaterial (synthetic/extreme inputs, theoretical races, polish on a path that already fails safely). Note in one line why nobody would meet it; no code change and **never file a ticket**.
+- **Decline**: the finding contradicts a recorded decision, doesn't reproduce, or is **already covered by another planned ticket** (cite its ticket ID). Note why; no code change and no new ticket.
+- **Follow-up**: the finding is real and material, but **out of scope** for this ticket or batch (a pre-existing defect in untouched code, a non-blocking P2 elsewhere, a pre-existing test flake, or a worthwhile improvement beyond this ticket's contract) and does **not** block this work as a P1. Note its root cause and location in one line; no code change here. Never classify routine out-of-scope discoveries as `Steer`, and when running as a builder never file tracker issues directly—hand them back in your report.
+- **Steer**: strictly **in-scope direction choices**—changing this work's spec or plan behaviour, overturning a recorded decision, trading one product behaviour against another, resolving conflicting reviewer fixes on this work, or an out-of-scope **P1** that directly blocks this work. The reviewers' open questions land here only when they affect this work and the sources don't already answer them.
 
 Make each fix **minimal**: the smallest change that satisfies its finding, touching only what the finding names. Push back freely. When a finding asks for more than its sources call for, decline it with the reason, or treat the extra as a steer, rather than widening the change.
 
@@ -82,7 +88,7 @@ Make every **fix** without asking the user. When there are **steer** findings, r
 
 Step 4 is done when:
 
-- every finding from every file has an outcome: fixed, left, declined, or decided and implemented;
+- every finding from every file has an outcome: fixed, left, declined, marked follow-up, or decided and implemented;
 - the plan and docs describe the code as it now stands;
 - the checks from step 1 pass again.
 
@@ -92,17 +98,20 @@ Commit: `fix: act on the external review of #N`, staging files by path.
 
 One round is the default. Whether to run another is your decision, without asking the user.
 
-Run another only when a fix from step 4 was itself risky: it changed who may do what, what gets deleted, the schema, or a design decision. Then repeat steps 1 to 4 over the fix commits alone, with a brief that points to this one, and with the same reviewers. A small fix with its own test is finished as it stands.
+- **Hard cap: at most 3 rounds total per ticket or batch** (never run a 4th round).
+- Run round 2 (or round 3) **only** when a fix from step 4 was itself risky: it changed auth/permissions, security/crypto, what gets deleted, the schema/migrations, sync/concurrency, or a design decision. Then repeat steps 1 to 4 over the fix commits alone, with a brief that points to this one, and with the same reviewers. A small fix with its own test is finished as it stands.
+- **No follow-up chains:** fixes from round 2 or round 3 must never spawn active-run tickets unless a finding is a genuine P1 (blocks this work, normal-use crash, data loss/corruption, or security/auth bug).
 
-The review is finished when every material finding is fixed, whether or not a reviewer would find more.
+The review is finished when every material in-scope finding is fixed (or round 3 completes), whether or not a reviewer would find more.
 
 ## 6. Report
 
-Tell the user, one line per merged finding: its ID(s), which reviewer(s) raised it, its outcome, and for leaves and declines the reason. Then:
+Tell the user, one line per merged finding: its ID(s), which reviewer(s) raised it, its outcome (`Fix`, `Leave`, `Decline`, `Follow-up`, or `Steer`), and for leaves, declines and follow-ups the reason or root cause. Then:
 
-- the count per reviewer;
+- the count per reviewer (noting any reviewer skipped due to quota/rate limits);
 - how many findings more than one reviewer raised;
 - how many rounds ran;
 - which commits the reviewers haven't seen;
+- any `Follow-up` items (root cause and location);
 - the check counts;
 - the commit.

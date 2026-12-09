@@ -4,6 +4,18 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **build-tickets — frozen scope & 3-bucket anti-bloat rules**:
+  - Preflight now pins the exact ticket IDs for the run (skipping `follow-up`-labelled tickets unless explicitly requested) and flags any un-sliced umbrella epics or tickets waiting on an unapproved design once up front.
+  - Builders are forbidden from creating tracker issues. Mid-run out-of-scope discoveries sort strictly into three buckets: **Drop (`Leave`)** for immaterial noise (never ticketed); **Defer (`follow-up` + optional `candidate`)** deduplicated and filed automatically at merge time (one issue per root cause, overflowing past ~20 into a single digest issue, with genuinely helpful feature improvements tagged `candidate` for one optional second-pass offer at Step 6, hard-capped at one second pass); and **Admit (P1 / missing end-to-end glue only)** autonomously behind a hard circuit breaker (`max(3, ceil(15% of pinned))`).
+  - When a run finishes all unblocked work with unanswered overnight spec-drift or circuit-breaker questions, it consolidates every pending question into one clean summary.
+  - Step 5.2 now explicitly runs `git worktree remove` + `git worktree prune` and verifies via `git worktree list` that merged worktrees are gone.
+- **build-tickets — 3-tier outside-review ladder & clean quota fallback**:
+  - Orchestrator classifies each code ticket at preflight (never self-certified by builders): **Tier 0 (`trivial`)** runs Builder + `code-review` (2 self-review subagents) with 0 outside reviewers, protected by a diff tripwire that escalates automatically to Tier 1 if the diff touches logic/state/data/auth/schema/APIs or exceeds ~80 lines / 3 non-doc files; **Tier 1 (`standard`)** runs 1 outside reviewer round-robin across saved `review` models; **Tier 2 (`high-risk`)** runs all saved reviewers. (Standalone `/outside-review` always runs all saved reviewers.)
+  - Quota or rate-limit failures no longer spawn post-merge "owed review" queues: Tier 1 finishes with the remaining reviewer, and only Tier 2 flags the user.
+- **outside-review — cleaner sorting & 3-round hard cap**:
+  - Separated out-of-scope findings out of `Steer` into a dedicated `Follow-up` outcome (with already-tracked items going to `Decline` and immaterial noise firmly dropped in `Leave` and never ticketed).
+  - Hard-capped review loops at **3 rounds max** per ticket/batch (default 1; rounds 2–3 only for risky fixes; round-2+ fixes never spawn active-run tickets unless P1), added clean quota-fallback handling, and tightened `BRIEF-TEMPLATE.md` to keep reviewers focused on the diff.
+
 ## 1.6.2 (2026-12-09)
 
 - **All-provider install & update (Claude + Codex + Gemini/Antigravity)**: updated the `README.md` install and updating guides to lead with the single global `skills.sh` command (`npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y`) so Gemini/Antigravity threads see the skills too. Updated `rafpot-update` to pass all four agents (avoiding duplicates with existing plugins) and warn plugin-only users about Gemini coverage.

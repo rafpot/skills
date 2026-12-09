@@ -57,10 +57,13 @@ Rank by what happens in practice, for the users named in section 1.
   shouldn't. Give the steps a real user would take to meet it. Must be fixed before the next batch.
 - **P2:** a real defect with limited reach, a documented standard broken, a missing test for a
   guarantee, or misleading docs. Should be fixed soon.
-- **P3 (optional):** one line each. A theoretical race, an input nobody produces, polish on a path
-  that already fails safely, clarity, naming, small simplifications.
+- **P3 (optional):** one line each. A theoretical race, synthetic or extreme inputs nobody produces
+  (such as multi-megabyte text fields or contrived clock jumps), polish on a path that already fails
+  safely, clarity, naming, small simplifications.
 
-A short list of material findings is the best result, and "nothing material" is a complete review.
+Focus on the diff in section 2. Pre-existing defects in untouched code belong in P2 or P3 clearly
+marked out-of-scope, not P1 unless they break this batch, lose data, or open a security hole. A
+short list of material findings is the best result, and "nothing material" is a complete review.
 
 ## 6. Reply format
 

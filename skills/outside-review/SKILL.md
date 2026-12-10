@@ -79,7 +79,7 @@ Read every findings file in full. Merge them into one list. Where reviewers repo
 - **Fix**: the finding is material and in-scope, and the fix restores what the spec, plan, ticket, legacy reference or a standing decision already says. No new direction. Fix it, with a regression test where the finding names a scenario.
 - **Leave**: the finding is correct but immaterial (synthetic/extreme inputs, theoretical races, polish on a path that already fails safely). Note in one line why nobody would meet it; no code change and **never file a ticket**.
 - **Decline**: the finding contradicts a recorded decision, doesn't reproduce, or is **already covered by another planned ticket** (cite its ticket ID). Note why; no code change and no new ticket.
-- **Follow-up**: the finding is real and material, but **out of scope** for this ticket or batch (a pre-existing defect in untouched code, a non-blocking P2 elsewhere, a pre-existing test flake, or a worthwhile improvement beyond this ticket's contract) and does **not** block this work as a P1. Note its root cause and location in one line; no code change here. Never classify routine out-of-scope discoveries as `Steer`, and when running as a builder never file tracker issues directly—hand them back in your report.
+- **Follow-up**: the finding is real and material, but **out of scope** for this ticket or batch (a pre-existing defect in untouched code, a non-blocking P2 elsewhere, a pre-existing test flake, or a spec/invariant gap outside this ticket's contract) and does **not** block this work as a P1. Note its root cause, file/location, and—if it violates an approved spec line, another ticket's acceptance criterion, or an established invariant—quote that source with the triggering scenario (expected vs. actual). Never classify routine out-of-scope discoveries as `Steer`, never ask whether something "would be nice to improve", and when running as a builder never file tracker issues directly—hand the evidence back in your report.
 - **Steer**: strictly **in-scope direction choices**—changing this work's spec or plan behaviour, overturning a recorded decision, trading one product behaviour against another, resolving conflicting reviewer fixes on this work, or an out-of-scope **P1** that directly blocks this work. The reviewers' open questions land here only when they affect this work and the sources don't already answer them.
 
 Make each fix **minimal**: the smallest change that satisfies its finding, touching only what the finding names. Push back freely. When a finding asks for more than its sources call for, decline it with the reason, or treat the extra as a steer, rather than widening the change.
@@ -112,6 +112,6 @@ Tell the user, one line per merged finding: its ID(s), which reviewer(s) raised 
 - how many findings more than one reviewer raised;
 - how many rounds ran;
 - which commits the reviewers haven't seen;
-- any `Follow-up` items (root cause and location);
+- any `Follow-up` items (root cause, location, and quoted spec/invariant evidence if applicable);
 - the check counts;
 - the commit.

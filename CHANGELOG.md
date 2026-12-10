@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.7.1 (2026-12-10)
+
 - **build-tickets — automatic finish pass, bounded caps & scannable Step 6 tables**:
   - Removed the `candidate` label (which tended to over-tag nice-to-have items) and tightened the builder brief & `outside-review` handoff so builders report concrete spec/invariant evidence instead of lobbying for optional improvements.
   - Split Bucket 3 into two bounded, 1-generation-capped budgets so finish work never starves P1s and big runs never balloon: **P1 & missing glue** admit immediately up to `min(8, max(2, ceil(15% of pinned)))`, and **finish gaps** run once automatically right after the last pinned ticket merges up to `min(8, ceil(pinned / 5))` (ranked best-first, requiring all 5 evidence/scope/risk tests, with `buildTicketsAdvisor` defaulting to Park). High-risk (Tier 2), undecided-policy, or over-cap finish gaps never pause mid-run and land in **Held for your call**.

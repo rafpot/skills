@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.8.5 (2026-12-12)
+
 - **pick-design** removes feedback immediately when you activate **Remove** and keeps the panel open.
 - **pick-design** opens feedback smoothly and respects Reduce Motion. Notes have one optional **Request a change** checkbox. Select a pin to read its note or a note number to find its pin. The sidebar shows note counts, the screen counter opens search and the summary links to unseen screens and unresolved decisions.
 - **pick-design** keeps the current design visible while the next one loads and preserves sidebar thumbnails during navigation.

@@ -12,8 +12,8 @@ Print the table below verbatim. That is the entire reply—no intro, no extra li
 | **build-tickets** | `/build-tickets` | Build planned tickets with parallel builders and reviews. |
 | **outside-review** | `/outside-review` | Get other models to review what this chat just built. |
 | **research-panel** | `/research-panel <question>` | Have several models research one question and merge the answer. |
-| **design-in-paper** | `/design-in-paper` *(or ask for designs)* | Draw visual options in Paper before deciding how something looks. |
-| **pick-design** | *(runs with design-in-paper)* | Click through and choose between options drawn in Paper. |
+| **design-in-paper** | `/design-in-paper` *(or ask for designs)* | Draw screens, alternatives and branching journeys in Paper. |
+| **pick-design** | *(runs with design-in-paper)* | Review a screen, compare options, pin feedback or approve a flow. |
 | **progress-report** | `/progress-report` | Show how far along a build or map is as one bar. |
 | **rafpot-preferences** | `/rafpot-preferences` | See or change which models and limits the skills use. |
 | **rafpot-reload** | `/rafpot-reload` *(or say you changed preferences / updated skills)* | Make a running thread pick up changed preferences or updated skills mid-run. |

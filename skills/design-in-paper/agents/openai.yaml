@@ -1,3 +1,3 @@
 interface:
   display_name: "Design in Paper"
-  short_description: "Draw design options in Paper and show them with pick-design"
+  short_description: "Draw screens, alternatives and flows in Paper for pick-design"

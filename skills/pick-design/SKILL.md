@@ -1,84 +1,88 @@
 ---
 name: pick-design
-description: Present visual design options from Paper one question at a time in a local click-through review page and collect structured picks and notes. Use whenever you have drawn visual options in Paper and need the user to choose between them.
+description: Review Paper designs in a local keyboard-accessible viewer. Present one screen, compare drawn alternatives, or walk a flow with optional branches. Collect explicit approval, pins, comments and change requests, then compare revisions.
 ---
 
 # Pick Design
 
-Use this skill whenever you have drawn visual options in Paper and need the user to choose between them. `review.mjs`, `review.html` and `app/` sit beside this `SKILL.md`; every path below is relative to this skill's folder.
+Use this when the user needs to review work drawn in Paper. Paths below are relative to this skill's folder. The parent runs the review. A drawing worker stops after step 2.
 
-## 1. Frame every question visually
+## 1. Choose what to show
 
-- Every question put through this tool must be a choice between **drawn frames**: two to four options, each one frame, each duplicated from the same base and changed only where the option differs.
-- Give each option a clear short label (`A`, `B`, `C`, …), mark one `recommended: true` when you have a clear recommendation, and add a one-line `cost` describing what that option trades off.
-- A single frame with "as drawn, or change it?" is not a question. Draw a real alternative beside it, so the user chooses between two things they can see. `review.mjs` refuses a question with fewer than two options.
-- If a question cannot be drawn as concrete frames (for example, a pure product policy or copy question with nothing visual to compare), do **not** put it in the deck. Ask it directly in chat instead.
+A deck is one review session. Mix any of these in it.
 
-## 2. Export PNGs from Paper and write the deck
+- **Review one design.** Use a single option. Never invent or duplicate a second option just to show a frame.
+- **Compare alternatives.** Draw 2–4 real alternatives on the same base. Give each a short label and a one-line trade-off in `cost`. When you have a recommendation, mark one option `recommended: true` and give its reasoning in `rationale`. Keep recommendations out of titles, context, labels and chat so the user can reveal them on demand.
+- **Walk a flow.** Put screens in journey order. Use one option per step unless there's a real design choice there. Name optional paths at the point where they diverge. Leave the user free to move through the main path and approve the whole flow once.
 
-Paper Desktop exposes its local MCP server at `http://127.0.0.1:29979/mcp` while Paper is open.
+Ask purely nonvisual questions directly in chat.
 
-- Export all option artboards in one call with Paper's `export` tool as PNGs (`type: "image"`, `nodes: { "<nodeId>": [{ "format": "png", "scale": "2x" }] }`), then copy the exported PNGs into a `shots/` folder beside your deck. Use `"2x"` for mobile or small frames and dense UI text, and `"1x"` for very tall desktop frames if file size matters.
-- Write `<round>.json` beside `shots/` using this shape:
-  ```json
-  {
-    "title": "Pages list · round two",
-    "from": "Pages, Navigation, Business Info and Redirects screens",
-    "questions": [
-      {
-        "id": "q1",
-        "title": "How the Pages list shows its levels",
-        "context": "One or two sentences on what is being decided. Optional.",
-        "options": [
-          {
-            "id": "A",
-            "label": "Indented tree with every address",
-            "cost": "Shows all URLs at once, gets denser on deep sites.",
-            "image": "shots/q1-a.png",
-            "link": "https://app.paper.design/file/<fileId>/<pageId>",
-            "recommended": true
-          },
-          {
-            "id": "B",
-            "label": "A plain table",
-            "image": "shots/q1-b.png"
-          }
-        ]
-      }
-    ]
-  }
-  ```
-  Image paths resolve relative to the deck file's folder (absolute paths also work). `example/deck.json` in this skill's folder is a complete working deck.
+## 2. Export frames and write the deck
+
+Use Paper's `export` tool in one call for the artboards (`type: "image"`, `nodes: { "<nodeId>": [{ "format": "png", "scale": "2x" }] }`). Copy the PNGs into a `shots/` folder beside a new `<round>.json`. Use 2x for small frames or dense text and 1x for very large frames. Set the numeric `scale` to match the export so actual size is correct. Include the Paper `artboardId` and a page or frame `link` when available.
+
+```json
+{
+  "title": "Checkout",
+  "from": "Order review",
+  "questions": [
+    {
+      "id": "delivery",
+      "title": "Choose delivery",
+      "context": "How should the delivery times appear?",
+      "options": [
+        { "id": "A", "label": "List", "image": "shots/list.png", "scale": 2, "cost": "Longer lists need scrolling." },
+        { "id": "B", "label": "Calendar", "image": "shots/calendar.png", "scale": 2, "cost": "Needs more width.", "recommended": true, "rationale": "Days are easier to compare." }
+      ]
+    },
+    {
+      "id": "pay",
+      "title": "Payment",
+      "options": [{ "id": "card", "label": "Card details", "image": "shots/pay.png", "artboardId": "12A", "scale": 2 }],
+      "branches": [{ "label": "Card declined", "steps": ["declined"] }]
+    },
+    {
+      "id": "declined",
+      "title": "Try again",
+      "options": [{ "id": "retry", "label": "Declined card", "image": "shots/retry.png" }]
+    },
+    {
+      "id": "done",
+      "title": "Order confirmed",
+      "options": [{ "id": "receipt", "label": "Receipt", "image": "shots/done.png" }]
+    }
+  ]
+}
+```
+
+- Give each screen a unique stable string ID and each option a unique ID within the screen. Image paths are relative to the deck or absolute. `scale` defaults to 1.
+- The main path follows `questions` order, skipping screens named in `branches[].steps`. A branch visits those IDs in order, then returns to its fork. Each branch step belongs to one branch only. No cycles. In this example the main journey is delivery → pay → done.
+- **Revisions** get a new deck filename and new PNGs. Keep the whole flow and the same logical IDs. Put `"previous": { "image": "shots/pay-old.png", "scale": 2 }` on each changed option and `"previousFeedback": ["Keep the total visible above Pay."]` on its screen. Include earlier comments and requests with their scope. The previous frame marks a screen updated automatically. Use `"changed": true` for a new step with no previous image. Keep settled steps as single frames. The review opens at the first update with before/after comparison and shortcuts to the other changes.
+- See `example/flow.json` for a working mixed review and `example/deck.json` for a comparison-only deck.
 
 ## 3. Launch the review and wait
 
-Run `review.mjs` from this skill's folder as a **background command**, so the thread wakes automatically when the user submits:
+Run this as a background command with the longest timeout available (for example 7200000 ms).
 
 ```bash
 node "<this skill's folder>/review.mjs" <path/to/deck.json>
 ```
 
-- Tell the user in **one short line** that the review is open. On macOS it opens in the native Pick Design window when the optional app is built (see `README.md`); otherwise, or with `--browser`, it opens in their default browser. Do not paste all the images and numbered questions into chat.
-- Progress is saved continuously to `<deck name>.answers.json` beside the deck; re-running the same command resumes where they left off (pass `--fresh` only to discard saved progress).
-- When they click **Submit**, the command exits `0` and prints the answers JSON document on `stdout` (everything else goes to `stderr`). In the app, the window closes automatically a moment after submitting.
-- Give the background command the longest time limit the harness allows (for example two hours, `timeout: 7200000`). A review is done only when the command exits `0` with the answers on `stdout`. If it is stopped at the time limit, or exits any other way, the user has not abandoned it: their answers so far are saved. Run the same command again, without `--fresh`, so the review reopens where they left off, and tell them in one line that it is open again. Never act on a `<deck name>.answers.json` whose `submittedAt` is `null`; those answers are unfinished.
+Tell the user in one short line that the review is open and `?` shows the keyboard controls. Don't paste the deck in chat. The optional Mac app opens automatically when installed. Otherwise the viewer uses the default browser. Use `--browser` to force it.
 
-## 4. Apply the answers
+Answers and unfinished feedback autosave to `<round>.answers.json`. On timeout or interruption, relaunch the same command without `--fresh` and tell the user it reopened. If validation fails, correct the deck first. Use `--fresh` only to deliberately discard progress. Wait for exit 0 and the submitted JSON on stdout. Never act on a draft with `submittedAt: null`.
 
-Read the JSON document from `stdout` (or `<deck name>.answers.json`):
+## 4. Interpret the submitted review
 
-```json
-{
-  "deck": "Pages list · round two",
-  "submittedAt": "2026-11-22T14:03:00Z",
-  "answers": [
-    { "id": "q1", "pick": "A", "note": "make the rows shorter" },
-    { "id": "q2", "pick": null, "note": "Neither. Put the title above the picture." }
-  ]
-}
-```
+**Use `review.outcome` for the whole session.** A visit, a pick, a comment or a flag alone never authorizes implementation.
 
-- **Pick with no note:** the question is settled; keep that option as the winner.
-- **Pick with a note:** keep that option as the winner and apply the requested change to it.
-- **No pick (`null`) with a note:** none of the options won; treat the note as direction for what to draw next.
-- **No pick (`null`) and empty note:** left unanswered; carry forward or ask briefly if it blocks the next step.
+| Outcome | Next step |
+|---|---|
+| `approved` | Proceed with the selected designs and the approved single frames. |
+| `approve-with-changes` | Apply the explicit requests to the approved direction, verify them and proceed without another review. |
+| `revise` | Redraw the requested changes, keep the full flow and present a new round for approval. |
+| `feedback` | Keep approval open. Record feedback and resolve outstanding decisions before proceeding. |
+
+- Each `answers[]` entry has its screen `id`, `pick`, `decision`, `seen`, `flagged`, `feedback` and legacy `note`. A single frame can be approved with `pick: null`. A rejected comparison has no winner. Carry unresolved choices and flags forward. Approving unseen screens requires explicit acknowledgement, recorded in `review.acknowledgeUnseen`.
+- Read screen feedback and `review.feedback` for the whole flow. Only `kind: "request"` instructs an edit. Treat `comment` as context. Respect `scope` — `flow`, `screen`, `transition` (source screen to `to`), `option` (`optionId`) or `point` (option plus normalized `x` and `y` from the top left). Multiply by the Paper frame's width and height for local coordinates. Match `artboardId` where present. Never transfer an alternative's request to a different winner without direction.
+- For older answers, a nonempty `note` contains the original change direction. Only when `review` is absent, use the old convention of pick = winner, pick plus note = adjust winner, note alone = redraw, neither = unanswered.

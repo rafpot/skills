@@ -14,7 +14,7 @@ Eleven agent skills I use every day. They plan big work, build planned tickets w
 | Switch a build that's already under way to build-tickets | **build-tickets** | see [Switching mid-build](#switching-a-build-thats-already-under-way) | [▶ 2:39](https://player.mediadelivery.net/play/826626/195494c6-21d7-4043-9843-275a2a74da8b) |
 | Get an independent review of what this chat just built | **outside-review** | `/outside-review` | [▶ 2:31](https://player.mediadelivery.net/play/826626/6946ee52-59b4-494e-8255-496ebd4fd48a) |
 | Have several models research the same question, and get one merged answer | **research-panel** | `/research-panel <question>` | [▶ 2:13](https://player.mediadelivery.net/play/826626/0d79fdbf-3956-43a2-8a65-028e9cc9cec0) |
-| Have options drawn and choose between them | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
+| Review designs and flows drawn in Paper | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
 | See how far along the work is | **progress-report** | `/progress-report` | [▶ 1:41](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a) |
 | See or change which model does what | **rafpot-preferences** | `/rafpot-preferences` | [▶ 2:25](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) |
 | Pick up changed preferences or updated skills in a running thread | **rafpot-reload** | say you changed preferences or updated skills, or `/rafpot-reload` | |
@@ -31,7 +31,9 @@ npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -
 
 This puts the skills in `~/.agents/skills/` (Codex and Gemini CLI) and symlinks them into `~/.claude/skills/` (Claude Code) and `~/.gemini/config/skills/` (Antigravity / Gemini), so every provider in T3 Code sees the exact same skills with no duplicates.
 
-*(For a single project instead of globally, drop `-g`. If you pick individual skills, always include `rafpot-preferences`; install `outside-review` with `build-tickets`, and `research-panel`, `design-in-paper` and `pick-design` with `navigator`.)*
+*(For a single project instead of globally, drop `-g`. If you pick individual skills, always include `rafpot-preferences`; install `outside-review` with `build-tickets`, `research-panel` with `navigator`, and both `design-in-paper` and `pick-design` for design work in either.)*
+
+On macOS, you can [install the optional Pick Design window](#pick-designs-optional-mac-app) with one more command. Otherwise reviews open in your browser.
 
 ### Or paste this into a new thread
 
@@ -114,7 +116,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 - **Code tickets.** Each builder works in its own worktree, builds test-first with `tdd`, runs only targeted checks through a built-in machine-adaptive queue (`queue.mjs`, 100% automatic so parallel builders never overload your laptop's CPU/RAM), commits, and reviews its own code with `code-review` (two parallel subagents). Outside reviews follow a **3-tier ladder** classified at preflight: `trivial` tickets (copy/CSS/docs/config) finish after self-review with a diff tripwire if the change grows; `standard` tickets get 1 round-robin outside reviewer; `high-risk` tickets (auth, data/schema, deletion, payments, sync, core logic) get all saved reviewers (with a 3-round cap and clean quota fallback). Builders never ask you anything and never file issues.
 - **Frozen scope, automatic finish pass & clean follow-up tables.** At preflight it pins the exact ticket IDs for the run (flagging any un-sliced umbrella epics up front and skipping `follow-up` issues unless requested). Immaterial noise is dropped (`Leave`, never ticketed); genuine P1s and missing glue admit immediately behind a bounded cap; and once all pinned tickets merge, an automatic **finish pass** fixes small, evidence-backed spec/invariant defects inside this feature (capped at `min(8, ceil(pinned / 5))`, with Tier 2 or undecided-policy items held for your call). Everything else is parked in `follow-up` and summarized at the end in scannable Markdown tables (**Added & built automatically**, **Held for your call**, **Nice to have later**, **Follow-up backlog**).
 - **Merging & decisions.** Finished branches are merged in batches (with explicit worktree cleanup and verification, and the full suite run once on the integration branch). Minor in-spec questions and steers go to the **advisor** subagent (`buildTicketsAdvisor`); only true spec-drift decisions pause dependent tickets while independent work keeps moving overnight.
-- **Tickets labelled `paper`** are design tickets. A design worker draws them in Paper, you choose with pick-design, and the ticket is done when you approve. There's no code review for these.
+- **Tickets labelled `paper`** are design tickets. A design worker draws them in Paper, you review screens or flows with pick-design, and the ticket is done when you approve. There's no code review for these.
 
 **Use it when** you have a spec and tickets with "Blocked by" links, as Matt's `to-spec` → `to-tickets` produce, as GitHub issues or local ticket files.
 
@@ -183,8 +185,8 @@ You can move an existing build over to build-tickets at any point:
 
 **What it does.** It's the way design work is done in [Paper](https://paper.design):
 - **Your thread handles the setup:** the thread you talk to gets the Paper link, connects to Paper, and checks the right file is open.
-- **A worker draws:** a worker on your **design** model draws 2–4 options on its own page.
-- **You choose with pick-design.**
+- **A worker draws:** a worker on your **design** model draws single screens, 2–4 alternatives for real choices, or a full journey with optional branches on its own page.
+- **Review with pick-design.** Pin feedback, compare revisions or approve the flow in one go.
 
 Agents use it by themselves whenever something needs to be drawn: navigator sessions, build-tickets' `paper` tickets, or your own request.
 
@@ -194,15 +196,16 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 
 **Needs:** the Paper app open. It will open Paper and connect it if it can.
 
-### pick-design: choose between drawn options
+<a id="pick-design-choose-between-drawn-options"></a>
+### pick-design — review designs and flows
 
-▶ [Watch the 1:46 video](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0)
+Review a single Paper screen, choose alternatives or walk an entire journey in the same window. Arrow keys follow the main path. Explore branches on demand, pin feedback to a frame, and compare revised designs with earlier versions. Press `?` for shortcuts.
 
-**What it does.** It opens a click-through review: one question at a time, with the options side by side. You pick one per question and leave notes, and your answers go straight back to the agent that asked. It runs in your browser, or in an optional native Mac window.
+`design-in-paper` opens the viewer in the optional Mac window or your browser. The summary lets you approve, approve with changes, request another round or send feedback only. Comments stay separate from change requests.
 
-**Use it when** you don't need to do anything yourself; design-in-paper opens it whenever there's something to choose. On a Mac you can build the optional window (see below).
+[Try the demo and see all controls](skills/pick-design/README.md) · [Original comparison walkthrough](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0)
 
-![pick-design showing one question with three options](docs/pick-design.png)
+![Pick Design showing a revised screen and an optional branch](docs/pick-design.png)
 
 ### progress-report: see where things stand
 
@@ -282,11 +285,15 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 
 ## pick-design's optional Mac app
 
+After the global install above, run this once in Terminal on macOS 13 or later.
+
 ```bash
-bash app/build.sh    # run from the pick-design skill folder
+bash "$HOME/.agents/skills/pick-design/app/build.sh"
 ```
 
-This builds `Pick Design.app` into `~/Library/Application Support/PickDesign/`, so updating the skill doesn't remove it. Without it, reviews open in your browser. See [skills/pick-design/README.md](skills/pick-design/README.md).
+If you need Apple’s Command Line Tools, run `xcode-select --install`, finish the installer, then run the build command. Full Xcode is optional. Reviews also need Node.js 22 or later.
+
+The command builds `Pick Design.app` in `~/Library/Application Support/PickDesign/`. Your next review opens there automatically. The app survives skill updates. Existing app users get the redesigned viewer with the skill update alone. [More install options and shortcuts](skills/pick-design/README.md).
 
 ## Working on this repo
 

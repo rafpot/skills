@@ -4,6 +4,9 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **pick-design** now reviews single frames, comparisons and branching flows together. The redesigned viewer uses a Graphite accent in both system themes, supports keyboard-only use, remembers layouts and compares revisions at synchronized zoom. Pin feedback, distinguish comments from change requests, flag screens and explicitly approve a whole flow. Older decks and saved picks remain readable.
+- **design-in-paper**, **build-tickets**, **navigator** and **rafpot-help** now describe the expanded review workflow, including when to redraw and when approval allows work to proceed.
+
 ## 1.7.1 (2026-12-10)
 
 - **build-tickets — automatic finish pass, bounded caps & scannable Step 6 tables**:

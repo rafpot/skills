@@ -1,6 +1,6 @@
 ---
 name: design-in-paper
-description: How design work is done in Paper (paper.design) for this package. It covers connecting to Paper's MCP, making sure the right file is open, giving each session its own page, and showing the user drawn options with pick-design. Use whenever screens, layouts, visual prototypes or other design options are to be drawn in Paper.
+description: How design work is done in Paper (paper.design) for this package. It covers connecting to Paper's MCP, making sure the right file is open, giving each session its own page, and reviewing single screens, alternatives, branching flows and revisions with pick-design. Use whenever screens, layouts, visual prototypes or other design options are to be drawn in Paper.
 ---
 
 # Design in Paper
@@ -26,20 +26,22 @@ When you are a parent with no worker, you do both roles yourself.
 4. **Dispatch the worker** with `delegate_task`. Use the `design` model from `rafpot-preferences` (Lookup), and give it:
    - the Paper link;
    - its **page name**, named after the ticket or topic;
-   - the question to answer and how many options to draw (2–4);
+   - what the user should review, including the main journey, any optional branches, genuine choices and single screens. A session can mix them all.
+   - for a revision, the prior deck, original PNGs and submitted outcome, including picks, flags and feedback with its type, scope and pin coordinates.
    - what's already decided, and any approved artboards to start from;
    - the rules in the Worker section below.
-5. **Review.** When the worker returns its deck, run `pick-design` with the user. Before you do, tell them which Paper page to open. Paper can't switch the page they're looking at.
-6. **Next round.** Send the picks and notes to a new worker round if anything needs redrawing. Record the outcome where your work is tracked (the ticket's resolution, the build report), linking the page and the approved artboards.
+5. **Review.** When the worker returns the deck, tell the user which Paper page to open. Paper can't switch the page they're looking at. Call the Skill tool for `rafpot-skills:pick-design` (or `pick-design` if unnamespaced) and follow its launch and submission steps. Skip a repeat review when applying an already approved set of changes.
+6. **Follow the submitted outcome.** Use pick-design's answer rules. For `revise`, send requests to a worker and reopen the complete revised flow. For `approve-with-changes`, have the worker apply and verify the requested changes, then proceed without another round. For `approved`, proceed directly. For `feedback`, keep the decision open. Comments are context only. Record the outcome, page link and final approved artboards where the work is tracked.
 
 ## Worker
 
 - **Never ask the user anything.** If the link is missing, Paper's tools aren't there, or the wrong file is open, stop and return a blocker to your parent saying exactly what's missing.
 - **Re-check the open file** with `get_basic_info` before every change and every export. The user may have switched files while you were drawing.
 - **Draw on your own page**, named as your brief says. Create it if it doesn't exist. Prefix every artboard with the page name. To build on an approved artboard from another page, duplicate it onto your page and leave the original alone.
-- **One frame per option.** Draw each option as its own frame, duplicated from the same base and changed only where the option differs, so the user compares like with like.
-- **Prepare the review.** Export each option as a PNG with Paper's `export` tool and write a `pick-design` deck: see the `pick-design` skill's step 2 for the format. Don't run `review.mjs` yourself; that's the parent's job.
-- **Return:** `{ "pageName", "pageUrl", "deckPath", "artboards": [{ "id", "name" }] }`, plus one line per option on what it trades off.
+- **Draw the journey.** Use one frame per screen or state. At a real choice, duplicate the same base into 2–4 alternatives and change only what differs. Never fabricate a second alternative for a single design. Name optional branches at their fork. The main sequence must work without visiting them.
+- **Prepare the review.** Call the Skill tool for `rafpot-skills:pick-design` (or `pick-design`), using only steps 1 and 2. Export PNGs with their actual numeric scale, artboard IDs and links. Keep recommendations and reasoning in the hidden recommendation fields. Never launch the viewer.
+- **Revisions.** Match requests to their flow, transition, screen, option or normalized pin. Keep comments as context. Preserve the old artboards and PNGs. Give the next round a new filename, stable logical IDs and the entire journey. Include `previous` and `previousFeedback` for changes, or `changed` for new steps. For approved edits, return the updated final artboards and verification to the parent.
+- **Return** `{ "pageName", "pageUrl", "deckPath", "artboards": [{ "id", "name" }] }` and flag any unresolved requests. Keep recommendations out of the parent’s opening message.
 
 ## Tips
 

@@ -1,5 +1,5 @@
-# design-in-paper: draw design options in Paper
+# design-in-paper — draw screens and flows
 
-[![Watch the 2:12 video guide to design-in-paper](../../docs/videos/design-in-paper.png)](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071)
+Draw one screen or an entire journey in Paper. Use alternatives only where there's a choice. The parent opens the [Pick Design viewer](../pick-design/README.md) to review the flow and collect comments, change requests and approval.
 
-**[▶ Watch the 2:12 video guide](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071)**: everything design-in-paper does and how to use it, from start to finish. The written guide is in the [main README](../../README.md#design-in-paper-draw-design-options-in-paper).
+[Written guide](../../README.md#design-in-paper-draw-design-options-in-paper) · [Original Paper walkthrough](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071)

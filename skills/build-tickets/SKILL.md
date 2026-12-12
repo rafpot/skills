@@ -145,7 +145,8 @@ The design worker follows `design-in-paper` in its **worker** role. Give it:
 
 - the ticket identifier or path, the spec, and any decisions from this thread;
 - the Paper link, and its page name (`<ticket id> · <short title>`);
-- the question the ticket answers and how many options to draw (2–4), or, if the ticket only asks for one finished design, what it must show;
+- the required screens in order, any optional branches and where genuine alternatives belong. Use one frame for a single design and 2–4 for each comparison. Mix both in the same flow as needed.
+- for revisions, the earlier deck, PNGs, choices, flags and scoped feedback. Keep stable IDs, include previous images and notes, and keep the full flow available.
 - what's already approved and where (artboards to duplicate);
 - the rule: never ask the user, never run `review.mjs`; return `{ pageName, pageUrl, deckPath, artboards }` or a blocker.
 
@@ -153,7 +154,11 @@ There is no worktree, commit, `code-review` or `outside-review` for a design tic
 
 ### 5. Integrate completions, handle steers, advance the frontier
 
-**A design worker** completes with a deck (or a blocker). Do design-in-paper's parent steps 5 and 6: tell the user which Paper page to open, run `pick-design` with them, and send picks and notes to a new worker round if anything needs redrawing. The ticket is **done when the user approves** a design; record the approved artboards and the page link on the ticket, mark it complete, and advance as in point 4 below. A blocker (no link, wrong file open) is fixed here with the user, then the worker is re-dispatched.
+**A design worker** completes with a deck or a blocker. Resolve blockers such as a missing link with the user and re-dispatch. For a deck, follow design-in-paper's parent steps 5 and 6. Tell the user which page to open, then call the Skill tool for `rafpot-skills:pick-design` (or `pick-design`). Use the submitted `review.outcome` to gate completion.
+
+- `approved` clears the design. For `approve-with-changes`, first have the worker apply and verify the explicit requests, then proceed without another review.
+- `revise` needs a new worker round and review of the revised flow. `feedback` keeps the decision open. Preserve picks, flags, pins and transition or flow context. Comments alone never authorize edits. Keep dependent work blocked and continue independent tickets.
+- Only after approval and any required edits, record the final artboards and page link on the ticket, mark it complete and advance as in point 4 below.
 
 As each **code builder** completes:
 

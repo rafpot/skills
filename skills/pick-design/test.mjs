@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { freshAnswer, routes } from './model.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,6 +15,7 @@ function startServer(deckPath, extraArgs = []) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [REVIEW_SCRIPT, deckPath, '--no-open', ...extraArgs], {
       stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PICK_DESIGN_SETTINGS_DIR: path.dirname(deckPath) },
     });
 
     let stdout = '';
@@ -248,28 +250,54 @@ async function runTests() {
     assert.equal(badRun.out, '', 'Validation error must not write to stdout');
     assert.match(badRun.err, /Image file not found/i);
 
-    // A question with one option is refused: every question is a choice between drawn frames.
-    const oneOptionPath = path.join(tmpDir, 'one-option.json');
-    fs.writeFileSync(
-      oneOptionPath,
-      JSON.stringify({
-        title: 'One option',
-        questions: [{ id: 'q1', title: 'As drawn?', options: [{ id: 'A', label: 'A', image: 'shots/a.png' }] }],
-      })
-    );
-    const oneRun = await new Promise((resolve) => {
-      const c = spawn(process.execPath, [REVIEW_SCRIPT, oneOptionPath, '--no-open'], {
-        stdio: ['ignore', 'pipe', 'pipe'],
+    const root = {
+      id: 'a',
+      title: 'Welcome',
+      options: [{ id: 'A', label: 'Welcome', image: 'shots/q1-a.png', scale: 2, artboardId: 'top' }],
+    };
+    const singlePath = path.join(tmpExample, 'single.json');
+    fs.writeFileSync(singlePath, JSON.stringify({ title: 'One screen', questions: [root] }));
+    const single = await startServer(singlePath);
+    const getState = async (s) => (await fetch(s.base + '/api/state?token=' + s.token)).json();
+    const send = async (s, endpoint, body) =>
+      fetch(s.base + '/api/' + endpoint, {
+        method: 'POST',
+        headers: { 'X-Review-Token': s.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
       });
-      let out = '';
-      let err = '';
-      c.stdout.on('data', (d) => (out += d));
-      c.stderr.on('data', (d) => (err += d));
-      c.on('exit', (code) => resolve({ code, out, err }));
-    });
-    assert.notEqual(oneRun.code, 0, 'A one-option question must exit non-zero');
-    assert.equal(oneRun.out, '', 'Validation error must not write to stdout');
-    assert.match(oneRun.err, /at least two drawn frames/i);
+    try {
+      const one = await getState(single);
+      assert.equal(one.deck.questions[0].options[0].width, stateData.deck.questions[0].options[0].width / 2);
+      const screen = freshAnswer(root);
+      const approval = { answers: [screen], review: { currentId: 'a', feedback: [], outcome: 'approved' } };
+      assert.equal((await send(single, 'submit', approval)).status, 400);
+      screen.seen = true;
+      assert.equal((await send(single, 'submit', approval)).status, 200);
+      const final = JSON.parse((await single.exitPromise).stdout);
+      assert.equal(final.answers[0].decision, 'approved');
+      assert.equal(final.answers[0].pick, null);
+    } finally {
+      single.child.kill();
+    }
+
+    for (const [problem, message] of [
+      [{ options: [] }, /one drawn frame/],
+      [{ options: [{ ...root.options[0], scale: 0 }] }, /scale/],
+      [{ branches: [{ label: 'Back', steps: ['a'] }] }, /cycle/],
+      [{ branches: [{ label: 'Next', steps: ['nope'] }] }, /Unknown/],
+      [{ branches: [{ label: 'Next', steps: [] }] }, /ordered list/],
+    ]) {
+      fs.writeFileSync(
+        singlePath,
+        JSON.stringify({ title: 'Invalid', questions: [{ ...root, ...problem }] })
+      );
+      await assert.rejects(
+        startServer(singlePath).then((s) => {
+          s.child.kill();
+        }),
+        message
+      );
+    }
 
     // 6. Verify real demo deck in repo validates cleanly
     console.log('6. Verifying example/deck.json validates cleanly...');
@@ -281,6 +309,105 @@ async function runTests() {
     sDemo.child.kill('SIGTERM');
     await sDemo.exitPromise;
 
+    console.log('7. Testing mixed paths, revisions, autosave, typed feedback and sign-off...');
+    const flowPath = path.join(tmpExample, 'flow.json');
+    let session = await startServer(flowPath);
+    try {
+      const { deck } = await getState(session);
+      const graph = routes(deck.questions);
+      assert.deepEqual(graph.main, ['pages', 'navigation', 'business', 'redirects']);
+      assert.deepEqual(graph.edges.get('pages').targets, ['navigation', 'hover']);
+      assert.equal(graph.edges.get('hover').next, 'pages');
+      assert.equal(graph.edges.get('hover').returning, true);
+      assert.equal(graph.byId.get('business').changed, true);
+      const before = graph.byId.get('business').options[0].previous;
+      assert.equal((await fetch(session.base + before.imageUrl)).status, 200);
+      const answers = deck.questions.map((q) => freshAnswer(q));
+      const [pages, hover, navigation] = answers;
+      const pin = {
+        id: 'p',
+        kind: 'request',
+        scope: 'point',
+        optionId: 'pages',
+        x: 0.4,
+        y: 0.3,
+        text: 'More space',
+      };
+      const transition = { id: 't', kind: 'comment', scope: 'transition', to: 'hover', text: 'Good hint' };
+      const draft = {
+        id: 'u',
+        scope: 'option',
+        kind: 'comment',
+        text: 'Maybe',
+        optionId: 'B',
+        screenId: 'navigation',
+      };
+      const review = {
+        currentId: 'navigation',
+        feedback: [{ id: 'm', scope: 'flow', kind: 'comment', text: 'Good' }],
+        draft,
+      };
+      const snapshot = { answers, review };
+      pages.feedback.push(pin, transition);
+      pages.seen = true;
+      navigation.flagged = true;
+      const layout = { sidebar: false, layout: 'split', sync: true };
+      assert.equal((await send(session, 'layout', layout)).status, 200);
+      assert.equal((await send(session, 'progress', snapshot)).status, 200);
+      session.child.kill();
+      await session.exitPromise;
+      session = await startServer(flowPath);
+      const restored = await getState(session);
+      assert.deepEqual(restored.layout, layout);
+      assert.deepEqual(restored.review, review);
+      assert.equal(restored.answers[0].feedback[0].artboardId, 'pages-tree');
+      assert.equal(restored.answers[2].flagged, true);
+      assert.equal(restored.answers[0].decision, 'pending');
+      for (const [item, field, bad] of [
+        [pin, 'x', 2],
+        [pin, 'optionId', 'missing'],
+        [transition, 'to', 'redirects'],
+        [draft, 'screenId', 'pages'],
+        [draft, 'kind', 'unknown'],
+        [hover, 'id', 'pages'],
+      ]) {
+        const original = item[field];
+        item[field] = bad;
+        assert.equal((await send(session, 'progress', snapshot)).status, 400);
+        item[field] = original;
+      }
+      assert.deepEqual(await getState(session), restored);
+      review.outcome = 'approved';
+      const rejected = async (pattern) => {
+        const res = await send(session, 'submit', snapshot);
+        assert.equal(res.status, 400);
+        assert.match((await res.json()).error, pattern);
+      };
+      await rejected(/editing/);
+      delete review.draft;
+      await rejected(/flags/);
+      navigation.flagged = false;
+      await rejected(/picks/);
+      navigation.pick = 'B';
+      await rejected(/unseen/);
+      review.acknowledgeUnseen = true;
+      await rejected(/changes/);
+      review.outcome = 'approve-with-changes';
+      assert.equal((await send(session, 'submit', snapshot)).status, 200);
+      const sent = JSON.parse((await session.exitPromise).stdout);
+      assert.deepEqual(sent, JSON.parse(fs.readFileSync(path.join(tmpExample, 'flow.answers.json'))));
+      assert.equal(sent.review.outcome, 'approve-with-changes');
+      assert.equal(sent.answers[0].decision, 'approve-with-changes');
+      assert.equal(sent.answers[1].seen, false);
+      assert.equal(sent.answers[2].pick, 'B');
+    } finally {
+      session.child.kill();
+    }
+
+    if (process.argv.includes('--ui')) {
+      const { testViewer } = await import('./test-viewer.mjs');
+      await testViewer(startServer, tmpExample);
+    }
     console.log('All tests passed.');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

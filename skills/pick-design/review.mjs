@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { routes, validateReview } from './model.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,8 +22,7 @@ const APP_BUNDLE_CANDIDATES = [
 ].filter(Boolean);
 const APP_BUNDLE_PATH =
   APP_BUNDLE_CANDIDATES.find((p) => fs.existsSync(path.join(p, 'Contents', 'MacOS', APP_EXECUTABLE))) || null;
-const SESSIONS_DIR =
-  process.env.PICK_DESIGN_SESSIONS_DIR || path.join(APP_SUPPORT_DIR, 'sessions');
+const SESSIONS_DIR = process.env.PICK_DESIGN_SESSIONS_DIR || path.join(APP_SUPPORT_DIR, 'sessions');
 
 const MIME_TYPES = {
   '.png': 'image/png',
@@ -34,7 +34,7 @@ const MIME_TYPES = {
   '.avif': 'image/avif',
 };
 
-const MAX_BODY_BYTES = 256 * 1024;
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
 function readPngDimensions(filePath) {
   try {
@@ -42,13 +42,7 @@ function readPngDimensions(filePath) {
     const buf = Buffer.alloc(24);
     const bytesRead = fs.readSync(fd, buf, 0, 24, 0);
     fs.closeSync(fd);
-    if (
-      bytesRead === 24 &&
-      buf[0] === 0x89 &&
-      buf[1] === 0x50 &&
-      buf[2] === 0x4e &&
-      buf[3] === 0x47
-    ) {
+    if (bytesRead === 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
       const width = buf.readUInt32BE(16);
       const height = buf.readUInt32BE(20);
       if (width > 0 && height > 0) return { width, height };
@@ -190,12 +184,17 @@ function loadAndValidateDeck(deckPathArg) {
     if (q.context !== undefined && typeof q.context !== 'string') {
       throw new Error(`${qCtx} ("${q.id}"): "context" must be a string.`);
     }
-    if (!Array.isArray(q.options) || q.options.length < 2) {
-      throw new Error(
-        `${qCtx} ("${q.id}") has ${Array.isArray(q.options) ? q.options.length : 0} option(s). Every question is a choice between at least two drawn frames. ` +
-          'A single frame with "as drawn?" is not a question: draw a real alternative beside it.'
-      );
+    if (!Array.isArray(q.options) || !q.options.length) {
+      throw new Error(qCtx + ' needs at least one drawn frame.');
     }
+    if (
+      q.previousFeedback !== undefined &&
+      (!Array.isArray(q.previousFeedback) || !q.previousFeedback.every((s) => typeof s === 'string'))
+    ) {
+      throw new Error(qCtx + ' previousFeedback must be an array of strings.');
+    }
+    if (q.changed !== undefined && typeof q.changed !== 'boolean')
+      throw new Error('Invalid changed flag on ' + q.id);
 
     const seenOptionIds = new Set();
     const options = q.options.map((opt, oi) => {
@@ -220,32 +219,46 @@ function loadAndValidateDeck(deckPathArg) {
       if (opt.recommended !== undefined && typeof opt.recommended !== 'boolean') {
         throw new Error(`${oCtx} ("${opt.id}"): "recommended" must be a boolean.`);
       }
-      if (typeof opt.image !== 'string' || !opt.image.trim()) {
-        throw new Error(`${oCtx} ("${opt.id}") must have a non-empty string "image".`);
+      function image(frame, where) {
+        if (!frame || typeof frame.image !== 'string' || !frame.image.trim()) {
+          throw new Error(`${where} ("${opt.id}") must have a non-empty string "image".`);
+        }
+
+        const resolvedImg = path.isAbsolute(frame.image)
+          ? path.resolve(frame.image)
+          : path.resolve(deckDir, frame.image);
+
+        let stat;
+        try {
+          stat = fs.statSync(resolvedImg);
+        } catch {
+          throw new Error(
+            `Image file not found for ${q.id}/${opt.id}: "${frame.image}" (resolved to ${resolvedImg})`
+          );
+        }
+        if (!stat.isFile()) {
+          throw new Error(`Image path is not a file for ${q.id}/${opt.id}: ${resolvedImg}`);
+        }
+
+        const ext = path.extname(resolvedImg).toLowerCase();
+        const mimeType = MIME_TYPES[ext] ?? 'application/octet-stream';
+        const imageKey = `img_${imageCounter++}${ext || ''}`;
+        const dims = ext === '.png' ? readPngDimensions(resolvedImg) : null;
+        imageMap.set(imageKey, { absPath: resolvedImg, mimeType });
+
+        const scale = frame.scale ?? 1;
+        if (!Number.isFinite(scale) || scale <= 0)
+          throw new Error(where + ' needs a positive numeric scale.');
+        return {
+          imageKey,
+          scale,
+          width: dims ? dims.width / scale : null,
+          height: dims ? dims.height / scale : null,
+        };
       }
-
-      const resolvedImg = path.isAbsolute(opt.image)
-        ? path.resolve(opt.image)
-        : path.resolve(deckDir, opt.image);
-
-      let stat;
-      try {
-        stat = fs.statSync(resolvedImg);
-      } catch {
-        throw new Error(
-          `Image file not found for ${q.id}/${opt.id}: "${opt.image}" (resolved to ${resolvedImg})`
-        );
+      for (const key of ['artboardId', 'rationale']) {
+        if (opt[key] !== undefined && typeof opt[key] !== 'string') throw new Error(oCtx + ' invalid ' + key);
       }
-      if (!stat.isFile()) {
-        throw new Error(`Image path is not a file for ${q.id}/${opt.id}: ${resolvedImg}`);
-      }
-
-      const ext = path.extname(resolvedImg).toLowerCase();
-      const mimeType = MIME_TYPES[ext] ?? 'application/octet-stream';
-      const imageKey = `img_${imageCounter++}${ext || ''}`;
-      const dims = ext === '.png' ? readPngDimensions(resolvedImg) : null;
-      imageMap.set(imageKey, { absPath: resolvedImg, mimeType });
-
       const link = validateLink(opt.link, `${qCtx}.options[${oi}] ("${opt.id}")`);
 
       return {
@@ -254,9 +267,10 @@ function loadAndValidateDeck(deckPathArg) {
         cost: opt.cost ?? '',
         recommended: Boolean(opt.recommended),
         link,
-        imageKey,
-        width: dims?.width ?? null,
-        height: dims?.height ?? null,
+        ...image(opt, oCtx),
+        artboardId: opt.artboardId,
+        rationale: opt.rationale ?? '',
+        previous: opt.previous === undefined ? null : image(opt.previous, oCtx + '.previous'),
       };
     });
 
@@ -265,14 +279,19 @@ function loadAndValidateDeck(deckPathArg) {
       title: q.title,
       context: q.context ?? '',
       options,
+      branches: q.branches ?? [],
+      changed: !!q.changed || options.some((o) => o.previous),
+      previousFeedback: q.previousFeedback ?? [],
     };
   });
+  const graph = routes(questions);
 
   const baseName = path.basename(deckAbsPath).replace(/\.json$/i, '');
   const answersPath = path.join(deckDir, `${baseName}.answers.json`);
 
   return {
     deckAbsPath,
+    graph,
     answersPath,
     deck: {
       title: raw.title,
@@ -283,7 +302,7 @@ function loadAndValidateDeck(deckPathArg) {
   };
 }
 
-function loadSavedAnswers(answersPath, deck) {
+function loadSavedAnswers(answersPath, deck, graph) {
   const answersById = new Map();
   for (const q of deck.questions) {
     answersById.set(q.id, { id: q.id, pick: null, note: '' });
@@ -301,7 +320,19 @@ function loadSavedAnswers(answersPath, deck) {
     return { answersById, resumedCount: 0 };
   }
 
-  const questionMap = new Map(deck.questions.map((q) => [q.id, q]));
+  if (parsed?.review) {
+    try {
+      const saved = validateReview(parsed, graph);
+      return {
+        answersById: new Map(saved.answers.map((a) => [a.id, a])),
+        resumedCount: saved.answers.filter((a) => a.seen).length,
+        review: saved.review,
+      };
+    } catch (err) {
+      throw new Error('Cannot safely resume this deck. Use a new deck name or --fresh. ' + err.message);
+    }
+  }
+  const questionMap = graph.byId;
   let resumedCount = 0;
 
   if (parsed && Array.isArray(parsed.answers)) {
@@ -326,20 +357,13 @@ function loadSavedAnswers(answersPath, deck) {
   return { answersById, resumedCount };
 }
 
-function buildAnswersDocument(deck, answersById, submittedAt) {
-  const doc = {
+function buildAnswersDocument(deck, answersById, submittedAt, review) {
+  return {
     deck: deck.title,
-    submittedAt,
-    answers: deck.questions.map((q) => {
-      const a = answersById.get(q.id) ?? { id: q.id, pick: null, note: '' };
-      return {
-        id: q.id,
-        pick: a.pick ?? null,
-        note: a.note ?? '',
-      };
-    }),
+    submittedAt: submittedAt?.replace(/\.\d{3}Z$/, 'Z') ?? null,
+    answers: deck.questions.map((q) => answersById.get(q.id)),
+    review,
   };
-  return doc;
 }
 
 function writeJsonAtomic(filePath, data) {
@@ -456,7 +480,9 @@ function openNativeAppOrFallback(url, onFallback) {
   child.on('exit', (code) => {
     if (code !== 0) {
       const detail = errOut.trim() ? `: ${errOut.trim()}` : '';
-      console.error(`Warning: Pick Design.app failed to start (exit ${code}${detail}); falling back to browser.`);
+      console.error(
+        `Warning: Pick Design.app failed to start (exit ${code}${detail}); falling back to browser.`
+      );
       onFallback();
       openBrowser(url);
     }
@@ -486,8 +512,12 @@ function main() {
     process.exit(1);
   }
 
-  const { deck, deckAbsPath, answersPath, imageMap } = loaded;
-  const htmlContent = fs.readFileSync(HTML_PATH, 'utf8');
+  const { deck, graph, deckAbsPath, answersPath, imageMap } = loaded;
+  const htmlContent = fs
+    .readFileSync(HTML_PATH, 'utf8')
+    .replace(/<!-- include (review.css|model.mjs|viewer.mjs) -->/g, (_, file) =>
+      fs.readFileSync(path.join(__dirname, file), 'utf8')
+    );
   const token = crypto.randomBytes(24).toString('hex');
   let sessionFilePath = null;
 
@@ -504,39 +534,65 @@ function main() {
 
   process.on('exit', removeSessionFile);
 
-  const questionMap = new Map(deck.questions.map((q) => [q.id, q]));
+  const questionMap = graph.byId;
+  let review;
   let answersById;
   let resumedCount = 0;
 
   if (opts.fresh) {
     answersById = new Map(deck.questions.map((q) => [q.id, { id: q.id, pick: null, note: '' }]));
   } else {
-    const res = loadSavedAnswers(answersPath, deck);
+    let res;
+    try {
+      res = loadSavedAnswers(answersPath, deck, graph);
+    } catch (err) {
+      console.error('Error: ' + err.message);
+      process.exit(1);
+    }
+    review = res.review;
     answersById = res.answersById;
     resumedCount = res.resumedCount;
   }
 
   let submitted = false;
 
+  function publicFrame({ imageKey, ...frame }) {
+    return { ...frame, imageUrl: '/img/' + encodeURIComponent(imageKey) + '?token=' + token };
+  }
   const clientDeck = {
-    title: deck.title,
-    from: deck.from,
+    ...deck,
     questions: deck.questions.map((q) => ({
-      id: q.id,
-      title: q.title,
-      context: q.context,
-      options: q.options.map((o) => ({
-        id: o.id,
-        label: o.label,
-        cost: o.cost,
-        recommended: o.recommended,
-        link: o.link,
-        imageUrl: `/img/${encodeURIComponent(o.imageKey)}?token=${token}`,
-        width: o.width,
-        height: o.height,
-      })),
+      ...q,
+      options: q.options.map((o) => ({ ...publicFrame(o), previous: o.previous && publicFrame(o.previous) })),
     })),
   };
+
+  // WKWebView is ephemeral and each launch uses a fresh port. Keep device layout
+  // settings outside the deck and the agent's model preferences.
+  const configRoot =
+    process.platform === 'darwin'
+      ? APP_SUPPORT_DIR
+      : path.join(
+          process.env.APPDATA || process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),
+          'PickDesign'
+        );
+  const layoutPath = path.join(process.env.PICK_DESIGN_SETTINGS_DIR || configRoot, 'layout.json');
+  function loadLayout() {
+    try {
+      return JSON.parse(fs.readFileSync(layoutPath, 'utf8'));
+    } catch {
+      return {};
+    }
+  }
+  function saveSnapshot(body, final) {
+    const saved = validateReview(body, graph, final);
+    const next = new Map(saved.answers.map((a) => [a.id, a]));
+    const doc = buildAnswersDocument(deck, next, final ? new Date().toISOString() : null, saved.review);
+    writeJsonAtomic(answersPath, doc);
+    answersById = next;
+    review = saved.review;
+    return doc;
+  }
 
   function applyAnswerUpdate(payload) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -549,10 +605,9 @@ function main() {
     let pick = null;
     if (payload.pick !== null && payload.pick !== undefined && payload.pick !== '') {
       if (typeof payload.pick !== 'string' || !q.options.some((o) => o.id === payload.pick)) {
-        throw Object.assign(
-          new Error(`Invalid option "${payload.pick}" for question "${q.id}".`),
-          { statusCode: 400 }
-        );
+        throw Object.assign(new Error(`Invalid option "${payload.pick}" for question "${q.id}".`), {
+          statusCode: 400,
+        });
       }
       pick = payload.pick;
     }
@@ -632,10 +687,36 @@ function main() {
       const answers = deck.questions.map((q) => answersById.get(q.id));
       sendJson(res, 200, {
         deck: clientDeck,
+        review,
+        layout: loadLayout(),
         answers,
         answersFile: path.basename(answersPath),
         submitted,
       });
+      return;
+    }
+
+    if (method === 'POST' && (pathname === '/api/progress' || pathname === '/api/layout')) {
+      try {
+        const body = await readJsonBody(req);
+        if (submitted) return sendJson(res, 409, { error: 'Review already submitted.' });
+        if (pathname === '/api/layout') {
+          const { sidebar, layout, sync } = body;
+          if (
+            typeof sidebar !== 'boolean' ||
+            typeof sync !== 'boolean' ||
+            !['auto', 'focus', 'split', 'grid'].includes(layout)
+          )
+            throw new Error('Invalid layout.');
+          fs.mkdirSync(path.dirname(layoutPath), { recursive: true, mode: 0o700 });
+          writeJsonAtomic(layoutPath, { sidebar, layout, sync });
+        } else {
+          saveSnapshot(body, false);
+        }
+        sendJson(res, 200, { ok: true });
+      } catch (err) {
+        sendJson(res, err.statusCode ?? 400, { error: err.message });
+      }
       return;
     }
 
@@ -646,6 +727,7 @@ function main() {
       }
       try {
         const body = await readJsonBody(req);
+        if (submitted || review) return sendJson(res, 409, { error: 'Use the current review page.' });
         const updated = applyAnswerUpdate(body);
         writeJsonAtomic(answersPath, buildAnswersDocument(deck, answersById, null));
         sendJson(res, 200, { ok: true, answer: updated });
@@ -662,22 +744,23 @@ function main() {
       }
       try {
         const body = await readJsonBody(req);
-        if (body && Array.isArray(body.answers)) {
-          for (const item of body.answers) {
-            applyAnswerUpdate(item);
-          }
+        if (submitted) return sendJson(res, 409, { error: 'Review already submitted.' });
+        let finalDoc;
+        if (body?.review || review) {
+          finalDoc = saveSnapshot(body, true);
+        } else {
+          if (Array.isArray(body?.answers)) for (const item of body.answers) applyAnswerUpdate(item);
+          finalDoc = buildAnswersDocument(deck, answersById, new Date().toISOString());
+          writeJsonAtomic(answersPath, finalDoc);
         }
         submitted = true;
-        const submittedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-        const finalDoc = buildAnswersDocument(deck, answersById, submittedAt);
-        writeJsonAtomic(answersPath, finalDoc);
 
         const responsePayload = JSON.stringify({ ok: true, result: finalDoc });
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
-          'Connection': 'close',
+          Connection: 'close',
         });
         res.end(responsePayload, () => {
           removeSessionFile();
@@ -691,7 +774,6 @@ function main() {
           }, 150).unref();
         });
       } catch (err) {
-        submitted = false;
         sendJson(res, err.statusCode ?? 400, { error: err.message });
       }
       return;
@@ -710,7 +792,7 @@ function main() {
     const actualPort = typeof addr === 'object' && addr ? addr.port : opts.port;
     const url = `http://127.0.0.1:${actualPort}/?token=${token}`;
 
-    console.error(`Pick Design review ready: ${deck.title} (${deck.questions.length} questions)`);
+    console.error(`Pick Design review ready: ${deck.title} (${deck.questions.length} screens)`);
     if (resumedCount > 0) {
       console.error(`Resumed ${resumedCount}/${deck.questions.length} saved answers from ${answersPath}`);
     } else if (opts.fresh) {
@@ -721,10 +803,7 @@ function main() {
     console.error(`URL: ${url}`);
 
     if (!opts.noOpen) {
-      const canUseApp =
-        !opts.forceBrowser &&
-        process.platform === 'darwin' &&
-        APP_BUNDLE_PATH !== null;
+      const canUseApp = !opts.forceBrowser && process.platform === 'darwin' && APP_BUNDLE_PATH !== null;
 
       if (canUseApp) {
         try {

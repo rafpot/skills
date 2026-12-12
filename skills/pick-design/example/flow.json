@@ -1,0 +1,45 @@
+{
+  "title": "Larkspur Bakery",
+  "from": "Site editor review",
+  "questions": [
+    {
+      "id": "pages",
+      "title": "Organize pages",
+      "context": "Start with the site structure. Nested pages appear under their parent.",
+      "options": [
+        { "id": "pages", "label": "Page tree", "image": "shots/q1-a.png", "artboardId": "pages-tree" }
+      ],
+      "branches": [{ "label": "Alternative state", "steps": ["hover"] }]
+    },
+    {
+      "id": "hover",
+      "title": "Address on hover",
+      "options": [{ "id": "hover", "label": "Address tooltip", "image": "shots/q1-b.png" }]
+    },
+    {
+      "id": "navigation",
+      "title": "Edit navigation",
+      "context": "How should owners change the links in their site header?",
+      "options": [
+        { "id": "A", "label": "Expanded cards", "image": "shots/q2-a.png", "cost": "Edit links in place. Long menus need more scrolling." },
+        { "id": "B", "label": "Edit drawer", "image": "shots/q2-b.png", "recommended": true,
+          "rationale": "The whole menu stays visible while you edit a link.", "cost": "Opening an item takes an extra click." }
+      ]
+    },
+    {
+      "id": "business",
+      "title": "Business details",
+      "context": "Review the updated contact form before publishing the site.",
+      "previousFeedback": ["Keep address and contact information visible together."],
+      "options": [
+        { "id": "details", "label": "Contact form", "artboardId": "contact-form", "image": "shots/q3-b.png",
+          "previous": { "image": "shots/q3-a.png" } }
+      ]
+    },
+    {
+      "id": "redirects",
+      "title": "Redirect old links",
+      "options": [{ "id": "redirect", "label": "New redirect", "image": "shots/q4-b.png" }]
+    }
+  ]
+}

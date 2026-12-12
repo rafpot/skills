@@ -1,59 +1,79 @@
-# pick-design
+# Pick Design
 
-[![Watch the 1:46 video guide to pick-design](../../docs/videos/pick-design.png)](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0)
+Review a single screen, compare alternatives and walk a journey with optional branches in one session. The viewer follows your system appearance in the browser and in the optional Mac window. Paper images keep their original colours.
 
-**[▶ Watch the 1:46 video guide](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0)**: everything pick-design does and how to use it, from start to finish. The details are below, and the overview is in the [main README](../../README.md#pick-design-choose-between-drawn-options).
+![Reviewing a flow](../../docs/pick-design.png)
 
-A local, zero-dependency click-through review page for choosing between design options one question at a time.
+## Try it locally
 
-When an agent finishes drawing options in Paper, it exports PNGs, writes a small JSON deck, and runs `review.mjs`. The script serves a calm single-question review page on `127.0.0.1`, saves every answer immediately so nothing is lost on refresh or crash, and prints the final answers JSON to `stdout` when you press **Submit**.
-
-All commands below run from this skill's folder (wherever your installer put it).
-
-## Run the demo
-
-Requires Node.js 22 or later, with no npm packages.
+Run from the skill folder with Node.js 22 or later. No packages are needed.
 
 ```bash
+node review.mjs example/flow.json
 node review.mjs example/deck.json
 ```
 
-Flags:
+The first demo starts on the updated business form. Press **D** to see the previous version, then **D** again to compare both. Use **G** to jump to Organize pages and **B** to explore the optional state. The second demo uses the original comparison format. Both use a fictional bakery.
 
-- `--browser`: open in the default browser even when the Mac app is built
-- `--no-open`: print the URL to `stderr` without launching the app or browser
-- `--port <n>`: bind a specific localhost port instead of a free port
-- `--fresh`: ignore any saved `<deck>.answers.json` progress
+The viewer serves only the review on a token-protected localhost URL. It saves progress to `<deck>.answers.json`, including flags, feedback drafts and the current screen. Reopen using the same command to resume. After sending, the command prints the submitted JSON and exits. Layout, sidebar visibility and synchronization preferences are local to this device.
 
-Run the automated checks:
+| Option | Effect |
+|---|---|
+| `--browser` | Always use the default browser |
+| `--no-open` | Print the address to stderr without opening a window |
+| `--port <n>` | Use a particular localhost port |
+| `--fresh` | Start over, replacing saved progress on the next save |
 
-```bash
-node test.mjs
-```
+## Controls
+
+Use **Tab** and **Shift Tab** to focus controls and **Enter** or **Space** to activate them. The viewer leaves text editing and selection keys alone. Press **?** for the shortcut list.
+
+| Keys | Action |
+|---|---|
+| ← → | Previous or next screen, even during zoom and comparisons |
+| B | Explore a branch. Its last step returns to the fork |
+| T / G | Toggle thumbnails or jump by title or number |
+| L / J | Flag a screen or visit the next flagged screen |
+| 1–9 / [ ] | Choose an option or just preview adjacent alternatives |
+| M | Reveal or hide the recommendation and reasoning |
+| A / X | Approve a screen or request changes. X rejects all alternatives in a comparison |
+| V | Cycle focus, side by side and grid. The layout menu also offers automatic sizing |
+| Space | Enter or leave distraction-free view |
+| + / − / 0 | Zoom in, zoom out or fit the design |
+| F / Z | Fit width or see the original Paper dimensions |
+| Shift + arrows / Y | Pan or toggle synchronized scrolling and zoom |
+| D / , / . | Cycle after, before and both, or jump to the previous or next revision |
+| C / N | Show feedback and previous notes or start a new comment |
+| P | Start a pin. Click a spot or use W A S D, hold Shift for fine movement and press Enter |
+| Esc | Leave a view or save nonempty feedback and close the editor. Cancel discards the edit |
+| R | Open the summary and choose a review outcome |
+| ⌘ Enter or Ctrl Enter | Save a draft or send the selected outcome from the summary |
+
+Use the feedback editor to choose **Comment** or **Request change** and its scope. A comment provides context. A request asks for an edit. Press **N** in the summary to add feedback for the whole flow.
+
+Viewing a step never approves it. The summary lets you approve the flow once, apply requests without another round, ask for a revised review, or send feedback only. Resolve flags and missing choices before approval. Confirm explicitly to include unseen screens.
 
 ## Optional Mac app (`Pick Design.app`)
 
-On macOS, `review.mjs` opens reviews in a native AppKit + `WKWebView` window when the app is built, and falls back to your default browser when it isn't. Building needs Xcode or the Swift command line tools; there are no package dependencies.
+On macOS 13 or later, the optional app opens reviews in a native window. After the [global skills install](../../README.md#install), run this once from any directory.
 
 ```bash
-bash app/build.sh
+bash "$HOME/.agents/skills/pick-design/app/build.sh"
 ```
 
-This builds and ad-hoc signs `~/Library/Application Support/PickDesign/Pick Design.app`. That folder sits outside the skill, so updating the skill doesn't remove the app. Nothing is installed into `/Applications` or login items. Set `PICK_DESIGN_APP_DIR` to build somewhere else, or `PICK_DESIGN_APP` to point `review.mjs` at a specific app bundle.
+For a plugin or project install, run `bash app/build.sh` inside the installed `pick-design` folder. Apple’s Command Line Tools are enough. If missing, run `xcode-select --install` and finish the installer before building.
+
+The next review opens in the Mac app automatically. If you skip this step, reviews open in your browser. If you already have the app, updating the skill gives you the new viewer without rebuilding.
+
+The build script creates and ad-hoc signs `~/Library/Application Support/PickDesign/Pick Design.app`. That folder sits outside the skill, so updating the skill doesn't remove the app. Nothing is installed into `/Applications` or login items. Set `PICK_DESIGN_APP_DIR` to build somewhere else, or `PICK_DESIGN_APP` to point `review.mjs` at a specific app bundle.
 
 - **Multiple reviews:** two or more threads can have reviews open at once. Each gets its own window titled with the deck's title, and the Dock icon shows how many reviews are waiting.
 - **Closing without submitting:** `review.mjs` keeps running and keeps the saved answers. Clicking the Dock icon reopens a window for every review still waiting.
-- **After Submit:** the window shows "Sent to the thread. Closing…" and closes itself. The app quits when its last window closes after a submit.
+- **After Submit:** the window shows “Review sent” and closes itself. The app quits when its last window closes after a submit.
 - **External links:** "Open in Paper" and any non-localhost links open in your default browser.
 
-## Keyboard shortcuts
+## Decks and testing
 
-- `1`–`9` or option letter (`A`, `B`, `C`, …): pick an option
-- Click image or `Space`: open full-size preview (`←`/`→` or `1`–`9` flip options at the same position and zoom, `Esc` closes)
-- `N`: focus the note field (`Esc` leaves the note field)
-- `←` / `→` or `Enter`: previous / next question
-- In the app: standard `⌘C`, `⌘V`, `⌘X`, `⌘A`, `⌘Z` in notes, `⌘+` / `⌘-` / `⌘0` page zoom, `⌘W` close window, `⌘Q` quit
+[SKILL.md](SKILL.md) describes the deck format, revision handoff and outcome rules. The two example decks share the images in `example/shots/`. The demo sources are in `example/source/`. Run `scripts/render-example-shots.sh` from the repository root to regenerate them.
 
-## Deck and answers format
-
-See `SKILL.md` sections 2 and 4, and `example/deck.json` for a complete deck. The example screens show a made-up bakery. Their HTML sources are in `example/source/`, and `scripts/render-example-shots.sh` at the repo root re-renders them with headless Chrome.
+Run `node test.mjs` for the server and model checks. With Playwright and its Chromium and WebKit browsers available, `node test.mjs --ui` adds keyboard walkthroughs. The [original comparison walkthrough](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0) shows the earlier interface.

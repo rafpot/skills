@@ -184,6 +184,9 @@ function loadAndValidateDeck(deckPathArg) {
     if (q.context !== undefined && typeof q.context !== 'string') {
       throw new Error(`${qCtx} ("${q.id}"): "context" must be a string.`);
     }
+    if (q.section !== undefined && typeof q.section !== 'string') {
+      throw new Error(`${qCtx} ("${q.id}"): "section" must be a string.`);
+    }
     if (!Array.isArray(q.options) || !q.options.length) {
       throw new Error(qCtx + ' needs at least one drawn frame.');
     }
@@ -279,7 +282,8 @@ function loadAndValidateDeck(deckPathArg) {
       title: q.title,
       context: q.context ?? '',
       options,
-      branches: q.branches ?? [],
+      section: q.section?.trim() ?? '',
+      branches: q.branches,
       changed: !!q.changed || options.some((o) => o.previous),
       previousFeedback: q.previousFeedback ?? [],
     };

@@ -4,20 +4,22 @@
   "questions": [
     {
       "id": "pages",
+      "section": "Site structure",
       "title": "Organize pages",
       "context": "Start with the site structure. Nested pages appear under their parent.",
       "options": [
         { "id": "pages", "label": "Page tree", "image": "shots/q1-a.png", "artboardId": "pages-tree" }
-      ],
-      "branches": [{ "label": "Alternative state", "steps": ["hover"] }]
+      ]
     },
     {
       "id": "hover",
+      "section": "Site structure",
       "title": "Address on hover",
       "options": [{ "id": "hover", "label": "Address tooltip", "image": "shots/q1-b.png" }]
     },
     {
       "id": "navigation",
+      "section": "Site structure",
       "title": "Edit navigation",
       "context": "How should owners change the links in their site header?",
       "options": [
@@ -28,6 +30,7 @@
     },
     {
       "id": "business",
+      "section": "Site settings",
       "title": "Business details",
       "context": "Review the updated contact form before publishing the site.",
       "previousFeedback": ["Keep address and contact information visible together."],
@@ -38,6 +41,7 @@
     },
     {
       "id": "redirects",
+      "section": "Site settings",
       "title": "Redirect old links",
       "options": [{ "id": "redirect", "label": "New redirect", "image": "shots/q4-b.png" }]
     }

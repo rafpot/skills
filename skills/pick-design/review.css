@@ -89,7 +89,7 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 .brand svg { width: 20px; height: 20px }
 #deck-title { font-weight: 640; font-size: 14px; letter-spacing: -.2px }
 #error { padding: 8px 16px; background: var(--soft); font-weight: 550 }
-#workspace { display: flex; min-height: 0; flex: 1; position: relative }
+#workspace { display: flex; min-height: 0; flex: 1; position: relative; overflow: clip }
 #rail, #notes { display: flex; flex-direction: column; width: 222px; flex: none; background: var(--bg); z-index: 3 }
 #rail { border-right: 1px solid var(--line) }
 .section { padding: 15px 16px 10px; justify-content: space-between; min-height: 48px }
@@ -104,12 +104,15 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
   box-shadow: 0 0 0 1px var(--edge); overflow: hidden; background: var(--stage) }
 .thumb img { object-fit: contain; max-width: 100%; width: 100%; height: 46px }
 .step strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; font-weight: 570 }
-.step small { margin-top: 5px; gap: 4px; font-size: 11.5px }
-.step svg, .path svg { width: 13px; height: 13px }
-.path { color: var(--muted); font-size: 11px; margin: 7px 6px; gap: 5px; font-weight: 550 }
+.step small { margin-top: 5px; gap: 4px; font-size: 11.5px; flex-wrap: wrap }
+.step svg { width: 13px; height: 13px }
+.step .note-count { margin-left: auto; display: inline-flex; align-items: center; gap: 3px }
+.screen-section { margin: 16px 8px 6px; color: var(--muted); font-size: 12px; font-weight: 600 }
+.screen-section:first-child { margin-top: 0 }
+.section-break { margin: 12px 8px; border: 0; border-top: 1px solid var(--line) }
 .rail-foot { border-top: 1px solid var(--line); padding: 12px; color: var(--muted) }
 .rail-foot button { width: 100%; justify-content: start }
-#main { flex: 1; min-width: 0; display: flex; flex-direction: column;
+#main { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size;
   background: radial-gradient(var(--dot) .8px,transparent 1px) 0 0/16px 16px,var(--stage); overflow: auto }
 #heading { padding: 18px 22px 8px; gap: 14px; flex-wrap: wrap }
 #heading .heading-copy { flex: 1 1 290px; min-width: 0 }
@@ -120,7 +123,10 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 .tool button.icon { width: 28px; padding: 0 }
 .tool svg { width: 16px; height: 16px }
 #zoom-label { min-width: 49px; font-variant-numeric: tabular-nums }
-#canvas { display: grid; flex: 1 0 155px; min-height: 0; min-width: 0; padding: 10px 12px 6px; gap: 6px }
+#canvas { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); flex: 1 0 155px; min-height: 0; min-width: 0; padding: 10px 12px 6px }
+.sheet { grid-area: 1 / 1; display: grid; gap: 6px; min-width: 0; min-height: 0 }
+.sheet.pending { visibility: hidden }
+.image-error { display: grid; place-items: center; height: 100%; padding: 16px; color: var(--red) }
 .tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative }
 .tile.active .caption { color: var(--accent) }
 .caption { justify-content: center; padding: 2px 4px 6px; color: var(--muted); font-size: 12px; font-weight: 550 }
@@ -136,6 +142,10 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 }
 .pin:hover:enabled { background: var(--primary); z-index: 1 }
 .pin.request, .pin.request:hover:enabled { background: #ac5410; color: white; border-color: white }
+.pin.selected, .pin:hover:enabled {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb,var(--accent) 20%,transparent);
+  z-index: 1;
+}
 .cursor { display: grid; place-content: center; pointer-events: none }
 .pinning .frame { cursor: crosshair }
 #options { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 18px 14px }
@@ -150,28 +160,53 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 .detail strong { color: var(--accent) }
 #actions { padding: 11px 16px; border-top: 1px solid var(--line); background: var(--bg); gap: 5px; flex-wrap: wrap }
 #actions button, #actions a { min-height: 34px }
-.count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); margin: 0 5px }
+.navigation { margin-left: auto; flex: none }
+.count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); padding-inline: 8px; gap: 4px }
+.count svg { width: 13px; height: 13px }
 body.clean :is(header,#rail,#heading,#options,#actions) { display: none !important }
 body.clean #canvas { padding: 4px }
 body.clean #main { background: var(--stage) }
 .exit-clean { position: absolute; bottom: 14px; right: 16px; opacity: 0; z-index: 2 }
 .exit-clean:hover,.exit-clean:focus-visible,body.show-exit .exit-clean { opacity: 1 }
-#notes { width: 316px; border-left: 1px solid var(--line) }
-#notes .scroll { padding: 0 15px 14px }
-.note { padding: 13px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
-.note p { white-space: pre-wrap; padding: 6px 0 }
+/* The outer edge moves with the canvas. The text keeps its final line breaks throughout. */
+#notes { --panel: min(344px, 96vw); width: var(--panel); overflow: clip }
+#notes[inert] { width: 0; opacity: 0; visibility: hidden; pointer-events: none }
+#notes-body { display: flex; flex-direction: column; width: var(--panel); min-height: 0; flex: 1; border-left: 1px solid var(--line) }
+#notes .section { flex: none; order: -2; padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--line) }
+#notes .scroll { padding: 8px 10px; scroll-padding: 10px }
+.note { padding: 12px 10px 9px; overflow-wrap: anywhere; border-radius: 10px }
+.note + .note { margin-top: 4px }
+.note.selected { background: var(--wash); box-shadow: inset 0 0 0 1px var(--edge) }
+.note p { white-space: pre-wrap; padding: 7px 0; line-height: 1.55 }
 .note .row { gap: 5px }
-.note button, .textlink { font-size: 12px; padding: 3px 6px; min-height: 26px; color: var(--muted) }
-.composer { border-top: 1px solid var(--line); padding: 14px; background: var(--soft); overflow: auto; max-height: 75% }
+.note strong { font-size: 12px; font-weight: 600 }
+.note button { font-size: 12px; padding: 3px 6px; min-height: 26px; color: var(--muted); border-radius: 6px }
+.note button:hover { color: var(--ink) }
+.note .note-actions { margin-left: -6px; gap: 2px }
+.note .locate { background: var(--primary); color: var(--bg); min-height: 22px; min-width: 22px; border-radius: 50%; padding: 0 4px; font-weight: 650; margin-right: 3px }
+.note .locate.request { background: #ac5410; color: white }
+.note .locate:hover:enabled { background: var(--primary); color: var(--bg); outline: 2px solid var(--muted); outline-offset: 1px }
+.composer { flex: none; border-top: 1px solid var(--line); padding: 16px; background: var(--soft); overflow: auto; max-height: calc(100% - 54px) }
+.composer.writing { order: -1; border-top: none; border-bottom: 1px solid var(--line) }
+.composer.writing strong + .scope { margin-top: 6px }
 select, textarea, input[type=search] { display: block; width: 100%; background: var(--bg); border: 1px solid var(--edge); border-radius: 7px; padding: 8px }
-textarea { resize: vertical; margin: 9px 0; min-height: 85px; max-height: 35vh }
-.composer label { font-size: 12px; color: var(--muted); display: block; margin: 10px 0 4px }
-.composer .tool button { flex: 1; justify-content: center }
-.composer .tool { width: 100% }
-.empty { padding: 20px 8px; text-align: center; color: var(--muted) }
+textarea { resize: vertical; margin: 9px 0; padding: 10px 12px; min-height: 78px; max-height: 35vh; line-height: 1.5; border-radius: 10px }
+textarea:focus-visible, input[type=search]:focus-visible { outline-offset: -1px; outline-width: 2px }
+.scope { display: grid; align-items: center; grid-template-columns: 20px minmax(0,1fr) 20px; color: var(--muted) }
+.scope > :is(span,svg) { grid-row: 1; grid-column: 1; justify-self: center; pointer-events: none; position: relative }
+.scope > svg { grid-column: 3 }
+.scope svg { display: block; width: 15px; height: 15px }
+.scope select { appearance: none; grid-column: 1 / -1; grid-row: 1; padding: 5px 23px; background: transparent; font-weight: 550; font-size: 12px; border: 0; text-overflow: ellipsis }
+.scope select:hover { background: var(--hover); color: var(--ink) }
+.composer .request-toggle { display: flex; align-items: center; gap: 7px; width: fit-content; padding: 3px 0; font-size: 12.5px; cursor: pointer }
+.composer .request-toggle input { width: 15px; height: 15px; margin: 0 }
+.composer .save-note { margin-top: 14px }
+.empty { padding: 26px 12px; text-align: center; color: var(--muted); text-wrap: balance }
+.empty svg { display: block; margin: 0 auto 9px; width: 22px; height: 22px }
 #summary { background: var(--stage); flex: 1; overflow: auto }
 .report { max-width: 850px; padding: 32px 25px 80px; margin: auto }
 .report h1 { font-size: 24px; letter-spacing: -.6px }
+.report-header .grow { flex-basis: 230px }
 .report h2 { margin: 24px 0 10px }
 .box { margin-top: 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--bg); padding: 16px }
 .report .box.list { padding: 0 16px }
@@ -200,7 +235,7 @@ dialog h3 { margin: 16px 0 9px }
 }
 @media (max-width: 920px) {
   #rail { position: absolute; inset: 0 auto 0 0; width: 230px; box-shadow: var(--shadow) }
-  #notes { position: absolute; inset: 0 0 0 auto; box-shadow: var(--shadow); max-width: 94vw }
+  #notes { position: absolute; inset: 0 0 0 auto; box-shadow: var(--shadow) }
   #heading { padding: 12px 14px 4px; gap: 8px }
   #actions { padding: 9px 10px }
   .save span, .compact { display: none }
@@ -208,13 +243,13 @@ dialog h3 { margin: 16px 0 9px }
   header { padding: 8px 10px; gap: 6px }
 }
 @media (max-width: 600px) {
+  textarea, input[type=search], .scope select { font-size: 16px }
   .brand, #actions kbd, header kbd, .choicebar .choice-label { display: none }
   #heading .heading-copy { flex-basis: 100% }
   #heading h1 { font-size: 16px }
   .viewport { padding: 6px }
   .choicebar button { min-width: auto; flex-shrink: 0 }
   #actions { gap: 2px }
-  .navigation { margin-left: auto }
   .choicebar button.icon { width: 25px; padding: 0 }
   .choicebar button { padding-inline: 5px }
 
@@ -222,8 +257,26 @@ dialog h3 { margin: 16px 0 9px }
   .report .line { gap: 7px }
   .report .entry p { margin-left: 6px }
 }
+/* The available canvas width also depends on both side panels. */
+@container (max-width: 970px) {
+  #actions { gap: 3px; padding-inline: 10px }
+  #actions button { padding-inline: 7px }
+  #actions [data-do="pin"] :is(kbd,span) { display: none }
+}
+@container (max-width: 840px) {
+  #actions kbd, #actions .divider { display: none }
+}
+@container (max-width: 700px) {
+  #actions [data-do="notes"] span, #actions [data-do="revise"] span { display: none }
+  #actions .navigation { gap: 4px }
+}
+@container (max-width: 520px) {
+  #actions [data-do="approve"] span, #actions .count svg { display: none }
+}
 @media (prefers-reduced-motion: no-preference) {
-  #notes:not([hidden]), dialog[open] { animation: slide .14s ease-out }
+  #notes { transition: width .25s cubic-bezier(.22,.75,.2,1), opacity .18s ease-out, visibility 0s }
+  #notes[inert] { transition-duration: .21s, .15s, 0s; transition-delay: 0s, 0s, .21s }
+  dialog[open] { animation: slide .14s ease-out }
   @keyframes slide { from { opacity: 0; transform: translateY(4px) } }
 }
 @media (prefers-reduced-motion: reduce) {

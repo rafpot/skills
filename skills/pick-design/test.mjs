@@ -282,6 +282,7 @@ async function runTests() {
 
     for (const [problem, message] of [
       [{ options: [] }, /one drawn frame/],
+      [{ section: 42 }, /section/],
       [{ options: [{ ...root.options[0], scale: 0 }] }, /scale/],
       [{ branches: [{ label: 'Back', steps: ['a'] }] }, /cycle/],
       [{ branches: [{ label: 'Next', steps: ['nope'] }] }, /Unknown/],
@@ -309,16 +310,17 @@ async function runTests() {
     sDemo.child.kill('SIGTERM');
     await sDemo.exitPromise;
 
-    console.log('7. Testing mixed paths, revisions, autosave, typed feedback and sign-off...');
+    console.log('7. Testing sidebar order, revisions, autosave, typed feedback and sign-off...');
     const flowPath = path.join(tmpExample, 'flow.json');
     let session = await startServer(flowPath);
     try {
       const { deck } = await getState(session);
       const graph = routes(deck.questions);
-      assert.deepEqual(graph.main, ['pages', 'navigation', 'business', 'redirects']);
-      assert.deepEqual(graph.edges.get('pages').targets, ['navigation', 'hover']);
-      assert.equal(graph.edges.get('hover').next, 'pages');
-      assert.equal(graph.edges.get('hover').returning, true);
+      assert.deepEqual(graph.order, ['pages', 'hover', 'navigation', 'business', 'redirects']);
+      assert.equal(graph.byId.get('pages').section, 'Site structure');
+      assert.equal(graph.edges.get('pages').next, 'hover');
+      assert.equal(graph.edges.get('hover').next, 'navigation');
+      assert.equal(graph.edges.get('navigation').back, 'hover');
       assert.equal(graph.byId.get('business').changed, true);
       const before = graph.byId.get('business').options[0].previous;
       assert.equal((await fetch(session.base + before.imageUrl)).status, 200);
@@ -400,6 +402,55 @@ async function runTests() {
       assert.equal(sent.answers[0].decision, 'approve-with-changes');
       assert.equal(sent.answers[1].seen, false);
       assert.equal(sent.answers[2].pick, 'B');
+    } finally {
+      session.child.kill();
+    }
+
+    console.log('8. Testing older decks and saved transition feedback...');
+    const nested = routes([
+      { id: 'start', branches: [{ label: 'Details', steps: ['a', 'b'] }] },
+      { id: 'end' },
+      { id: 'a', branches: [{ label: 'Help', steps: ['hint'] }] },
+      { id: 'b' },
+      { id: 'hint' },
+    ]);
+    assert.deepEqual(nested.order, ['start', 'a', 'hint', 'b', 'end']);
+    assert.equal(nested.byId.get('hint').section, 'Help');
+    assert.equal(nested.byId.get('b').section, 'Details');
+    assert.equal(nested.edges.get('hint').next, 'b');
+    // The old sidebar inserted three screens between the first two entries in the file.
+    const flow = JSON.parse(fs.readFileSync(flowPath, 'utf8'));
+    const [first, second, third, fourth, last] = flow.questions.map(({ section, ...q }) => q);
+    first.branches = [{ label: 'Site settings', steps: [second.id, third.id, fourth.id] }];
+    const legacy = [first, last, second, third, fourth];
+    const legacyPath = path.join(tmpExample, 'legacy.json');
+    fs.writeFileSync(legacyPath, JSON.stringify({ ...flow, questions: legacy }));
+    const saved = legacy.map((q) => freshAnswer(q));
+    const oldJump = { id: 'jump', scope: 'transition', kind: 'comment', to: last.id, text: 'Check this' };
+    saved[0].feedback.push(oldJump);
+    const draft = { ...oldJump, id: 'return', screenId: fourth.id, to: first.id };
+    const review = { currentId: fourth.id, feedback: [], draft };
+    fs.writeFileSync(
+      path.join(tmpExample, 'legacy.answers.json'),
+      JSON.stringify({ answers: saved, review })
+    );
+    session = await startServer(legacyPath);
+    try {
+      const state = await getState(session);
+      const graph = routes(state.deck.questions);
+      assert.deepEqual(graph.order, flow.questions.map((q) => q.id));
+      for (const [i, id] of graph.order.entries()) {
+        const edge = graph.edges.get(id);
+        assert.equal(edge.back, graph.order[i - 1] ?? null);
+        assert.equal(edge.next, graph.order[i + 1] ?? null);
+      }
+      assert.deepEqual(state.review, review);
+      assert.deepEqual(state.answers.find((a) => a.id === first.id).feedback, [oldJump]);
+      const end = state.answers.find((a) => a.id === fourth.id);
+      end.feedback.push({ ...oldJump, id: 'forward', to: last.id });
+      assert.equal((await send(session, 'progress', state)).status, 200);
+      end.feedback[0].to = second.id;
+      assert.equal((await send(session, 'progress', state)).status, 400);
     } finally {
       session.child.kill();
     }

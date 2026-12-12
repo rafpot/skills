@@ -1,6 +1,6 @@
 ---
 name: design-in-paper
-description: How design work is done in Paper (paper.design) for this package. It covers connecting to Paper's MCP, making sure the right file is open, giving each session its own page, and reviewing single screens, alternatives, branching flows and revisions with pick-design. Use whenever screens, layouts, visual prototypes or other design options are to be drawn in Paper.
+description: How design work is done in Paper (paper.design) for this package. It covers connecting to Paper's MCP, making sure the right file is open, giving each session its own page, and reviewing single screens, alternatives, ordered flows and revisions with pick-design. Use whenever screens, layouts, visual prototypes or other design options are to be drawn in Paper.
 ---
 
 # Design in Paper
@@ -26,7 +26,7 @@ When you are a parent with no worker, you do both roles yourself.
 4. **Dispatch the worker** with `delegate_task`. Use the `design` model from `rafpot-preferences` (Lookup), and give it:
    - the Paper link;
    - its **page name**, named after the ticket or topic;
-   - what the user should review, including the main journey, any optional branches, genuine choices and single screens. A session can mix them all.
+   - the order in which the user should see each screen and state, which scenarios belong together and where the user has a choice between designs.
    - for a revision, the prior deck, original PNGs and submitted outcome, including picks, flags and feedback with its type, scope and pin coordinates.
    - what's already decided, and any approved artboards to start from;
    - the rules in the Worker section below.
@@ -38,7 +38,7 @@ When you are a parent with no worker, you do both roles yourself.
 - **Never ask the user anything.** If the link is missing, Paper's tools aren't there, or the wrong file is open, stop and return a blocker to your parent saying exactly what's missing.
 - **Re-check the open file** with `get_basic_info` before every change and every export. The user may have switched files while you were drawing.
 - **Draw on your own page**, named as your brief says. Create it if it doesn't exist. Prefix every artboard with the page name. To build on an approved artboard from another page, duplicate it onto your page and leave the original alone.
-- **Draw the journey.** Use one frame per screen or state. At a real choice, duplicate the same base into 2–4 alternatives and change only what differs. Never fabricate a second alternative for a single design. Name optional branches at their fork. The main sequence must work without visiting them.
+- **Draw the journey.** Use one frame per screen or state. At a real choice, duplicate the same base into 2–4 alternatives and change only what differs. Never fabricate a second alternative for a single design. Arrange every state in a single viewing order, including error and recovery states. Group related screens with the same `section` label. **Next** always advances one sidebar row.
 - **Prepare the review.** Call the Skill tool for `rafpot-skills:pick-design` (or `pick-design`), using only steps 1 and 2. Export PNGs with their actual numeric scale, artboard IDs and links. Keep recommendations and reasoning in the hidden recommendation fields. Never launch the viewer.
 - **Revisions.** Match requests to their flow, transition, screen, option or normalized pin. Keep comments as context. Preserve the old artboards and PNGs. Give the next round a new filename, stable logical IDs and the entire journey. Include `previous` and `previousFeedback` for changes, or `changed` for new steps. For approved edits, return the updated final artboards and verification to the parent.
 - **Return** `{ "pageName", "pageUrl", "deckPath", "artboards": [{ "id", "name" }] }` and flag any unresolved requests. Keep recommendations out of the parent’s opening message.

@@ -1,10 +1,26 @@
-// Shared by the local server and the review page. Only the deck defines navigation.
+// Shared by the local server and the review page. Every control follows sidebar order.
 export function routes(questions) {
-  const ids = new Set(questions.map((q) => q.id));
-  const parent = new Map();
-  for (const q of questions) {
-    if (!Array.isArray(q.branches)) throw new Error('Expected a branches array on ' + q.id);
-    for (const b of q.branches) {
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  const legacyTargets = new Map();
+  const order = questions.some((q) => q.branches != null)
+    ? readLegacyOrder(byId, legacyTargets)
+    : [...byId.keys()];
+  const edges = new Map();
+  order.forEach((id, i) => {
+    edges.set(id, { number: i + 1, back: order[i - 1] ?? null, next: order[i + 1] ?? null });
+  });
+  return { order, edges, byId, legacyTargets };
+}
+
+// Older decks listed secondary screens under their parent, sometimes far from their
+// position in the JSON. Preserve that display order and the destinations of saved notes.
+function readLegacyOrder(byId, legacyTargets) {
+  const order = [];
+  const children = new Set();
+  for (const q of byId.values()) {
+    const branches = q.branches ?? [];
+    if (!Array.isArray(branches)) throw new Error('Expected a branches array on ' + q.id);
+    for (const b of branches) {
       if (
         !b ||
         typeof b.label !== 'string' ||
@@ -15,34 +31,24 @@ export function routes(questions) {
         throw new Error('A branch needs a label and an ordered list of steps on ' + q.id);
       }
       for (const id of b.steps) {
-        if (!ids.has(id) || parent.has(id)) throw new Error('Unknown or repeated branch step ' + id);
-        parent.set(id, { fork: q.id, branch: b });
+        if (!byId.has(id) || children.has(id)) throw new Error('Unknown or repeated branch step ' + id);
+        children.add(id);
       }
     }
   }
-  const main = questions.map((q) => q.id).filter((id) => !parent.has(id));
-  const byId = new Map(questions.map((q) => [q.id, q]));
-  const order = [];
-  const edges = new Map();
-  function visit(path, fork = null, depth = 0) {
-    path.forEach((id, i) => {
+  function visit(ids, parent, label) {
+    ids.forEach((id, i) => {
       const q = byId.get(id);
-      const next = path[i + 1] ?? fork;
+      const branches = q.branches ?? [];
+      if (label && !q.section) byId.set(id, { ...q, section: label });
       order.push(id);
-      edges.set(id, {
-        next,
-        back: path[i - 1] ?? fork,
-        depth,
-        returning: !!fork && i === path.length - 1,
-        targets: [next, ...q.branches.map((b) => b.steps[0])].filter(Boolean),
-        ...parent.get(id),
-      });
-      for (const branch of q.branches) visit(branch.steps, id, depth + 1);
+      legacyTargets.set(id, [ids[i + 1] ?? parent, ...branches.map((b) => b.steps[0])].filter(Boolean));
+      for (const b of branches) visit(b.steps, id, b.label);
     });
   }
-  visit(main);
-  if (order.length !== questions.length) throw new Error('Branch cycle in the deck.');
-  return { main, order, edges, byId };
+  visit([...byId.keys()].filter((id) => !children.has(id)));
+  if (order.length !== byId.size) throw new Error('Branch cycle in the deck.');
+  return order;
 }
 
 export function freshAnswer(q, old = {}) {
@@ -103,7 +109,11 @@ function feedbackItem(f, q, graph, draft = false) {
       item.y = f.y;
     }
   } else if (f.scope === 'transition') {
-    check(graph.edges.get(q.id).targets.includes(f.to), 'Invalid transition.');
+    check(
+      graph.byId.has(f.to) &&
+        (graph.edges.get(q.id).next === f.to || graph.legacyTargets.get(q.id)?.includes(f.to)),
+      'Invalid transition.'
+    );
     item.to = f.to;
   } else {
     check(f.scope === 'screen', 'Invalid feedback scope.');

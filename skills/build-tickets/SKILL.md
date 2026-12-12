@@ -145,7 +145,7 @@ The design worker follows `design-in-paper` in its **worker** role. Give it:
 
 - the ticket identifier or path, the spec, and any decisions from this thread;
 - the Paper link, and its page name (`<ticket id> · <short title>`);
-- the required screens in order, any optional branches and where genuine alternatives belong. Use one frame for a single design and 2–4 for each comparison. Mix both in the same flow as needed.
+- all screens and states in viewing order, section headings for related scenarios and where genuine alternatives belong. Use one frame for a single design and 2–4 for each comparison. Mix both in the same flow as needed.
 - for revisions, the earlier deck, PNGs, choices, flags and scoped feedback. Keep stable IDs, include previous images and notes, and keep the full flow available.
 - what's already approved and where (artboards to duplicate);
 - the rule: never ask the user, never run `review.mjs`; return `{ pageName, pageUrl, deckPath, artboards }` or a blocker.

@@ -4,6 +4,11 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **pick-design** removes feedback immediately when you activate **Remove** and keeps the panel open.
+- **pick-design** opens feedback smoothly and respects Reduce Motion. Notes have one optional **Request a change** checkbox. Select a pin to read its note or a note number to find its pin. The sidebar shows note counts, the screen counter opens search and the summary links to unseen screens and unresolved decisions.
+- **pick-design** keeps the current design visible while the next one loads and preserves sidebar thumbnails during navigation.
+- **pick-design** now visits every screen in sidebar order with one counter. Section headings replace the branch menu and return steps. Existing decks keep their sidebar order and saved feedback. Updated the examples, **design-in-paper**, **build-tickets** and **rafpot-help** to describe the new sequence.
+
 ## 1.8.0 (2026-12-12)
 
 - **pick-design** now reviews single frames, comparisons and branching flows together. The redesigned viewer uses a Graphite accent in both system themes, supports keyboard-only use, remembers layouts and compares revisions at synchronized zoom. Pin feedback, distinguish comments from change requests, flag screens and explicitly approve a whole flow. Older decks and saved picks remain readable.

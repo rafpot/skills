@@ -185,7 +185,7 @@ You can move an existing build over to build-tickets at any point:
 
 **What it does.** It's the way design work is done in [Paper](https://paper.design):
 - **Your thread handles the setup:** the thread you talk to gets the Paper link, connects to Paper, and checks the right file is open.
-- **A worker draws:** a worker on your **design** model draws single screens, 2–4 alternatives for real choices, or a full journey with optional branches on its own page.
+- **A worker draws** single screens, 2–4 alternatives for real choices, or a full journey on its own page using your **design** model. Section headings group related screens.
 - **Review with pick-design.** Pin feedback, compare revisions or approve the flow in one go.
 
 Agents use it by themselves whenever something needs to be drawn: navigator sessions, build-tickets' `paper` tickets, or your own request.
@@ -199,13 +199,13 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 <a id="pick-design-choose-between-drawn-options"></a>
 ### pick-design — review designs and flows
 
-Review a single Paper screen, choose alternatives or walk an entire journey in the same window. Arrow keys follow the main path. Explore branches on demand, pin feedback to a frame, and compare revised designs with earlier versions. Press `?` for shortcuts.
+Review a single Paper screen, choose alternatives or walk an entire journey in the same window. **Next** and the arrow keys move one screen at a time in sidebar order. Pin feedback to a frame and compare revised designs with earlier versions. Press `?` for shortcuts.
 
-`design-in-paper` opens the viewer in the optional Mac window or your browser. The summary lets you approve, approve with changes, request another round or send feedback only. Comments stay separate from change requests.
+`design-in-paper` opens the viewer in the optional Mac window or your browser. Write a note for context or check **Request a change** to ask for an edit. The summary lets you approve, approve with changes, request another round or send feedback only.
 
 [Try the demo and see all controls](skills/pick-design/README.md) · [Original comparison walkthrough](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0)
 
-![Pick Design showing a revised screen and an optional branch](docs/pick-design.png)
+![Pick Design showing a revised screen, feedback and two sections in the sidebar](docs/pick-design.png)
 
 ### progress-report: see where things stand
 

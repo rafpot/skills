@@ -16,6 +16,7 @@ const icons = {
   target: 'M12 2v20 M2 12h20 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
   left: 'm10 5-7 7 7 7 M4 12h17',
   right: 'm14 5 7 7-7 7 M3 12h17',
+  down: 'm6 9 6 6 6-6',
   close: 'M6 6l12 12M18 6 6 18',
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
@@ -27,7 +28,6 @@ const icons = {
   split: 'M3 5h18v14H3zM12 5v14',
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   link: 'M10 13a5 5 0 0 1 0-7l2-2a5 5 0 0 1 7 7l-1 1 M14 11a5 5 0 0 1 0 7l-2 2a5 5 0 0 1-7-7l1-1',
-  branch: 'M6 21V3 M6 12q11 0 12-6 M13 4h6v6',
   edit: 'M3 21l5-1L21 7l-4-4L4 16z M14 6l4 4',
   star: 'M12 3q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9 M19 2v4m-2-2h4',
   history: 'M3 11a9 9 0 1 1 2 7 M3 5v6h6 M12 7v5l4 2',
@@ -41,7 +41,8 @@ const key = (s) => (s ? '<kbd>' + esc(s) + '</kbd>' : '');
 function btn(action, label, symbol = '', shortcut = '', cls = '', attrs = '') {
   const title = label + (shortcut ? ' (' + shortcut + ')' : '');
   const compact = cls.split(' ').includes('icon');
-  return `<button type="button" data-do="${esc(action)}" class="${cls}" aria-label="${esc(label)}" title="${esc(title)}" ${attrs}>${icon(symbol)}${compact ? '' : esc(label) + key(shortcut)}</button>`;
+  const text = compact ? '' : '<span>' + esc(label) + '</span>' + key(shortcut);
+  return `<button type="button" data-do="${esc(action)}" class="${cls}" aria-label="${esc(label)}" title="${esc(title)}" ${attrs}>${icon(symbol)}${text}</button>`;
 }
 const ib = (action, label, symbol, shortcut, on = false) =>
   btn(action, label, symbol, shortcut, 'icon' + (on ? ' on' : ''));
@@ -61,6 +62,8 @@ let index = 0,
   notesOpen = false,
   summary = false;
 let pin = null,
+  activePin = null,
+  keepNotesOpen = false,
   busy = false,
   done = false,
   mobileRail = false,
@@ -174,9 +177,11 @@ function stateOf(a) {
   if (a.decision === 'approved') return ['Approved', 'good', 'check'];
   return [!a.seen ? 'Unseen' : graph.byId.get(a.id).options.length > 1 ? 'No pick' : 'Viewed', '', ''];
 }
+function thumbUrl(q, a) {
+  return (q.options.find((o) => o.id === a.pick) || q.options[0]).imageUrl;
+}
 function thumb(q, a) {
-  const o = q.options.find((o) => o.id === a.pick) || q.options[0];
-  return `<span class="thumb"><img src="${esc(o.imageUrl)}" alt="" loading="lazy"></span>`;
+  return `<span class="thumb"><img src="${esc(thumbUrl(q, a))}" alt="" loading="lazy"></span>`;
 }
 function renderHeader() {
   $('header').innerHTML = `
@@ -192,41 +197,66 @@ function renderHeader() {
 function railVisible() {
   return narrow.matches ? mobileRail : settings.sidebar;
 }
+function railStep(id, i) {
+  const q = graph.byId.get(id);
+  const previous = graph.byId.get(graph.order[i - 1]);
+  let heading = '';
+  if (q.section !== previous?.section) {
+    if (q.section) heading = `<h2 class="screen-section">${esc(q.section)}</h2>`;
+    else if (previous?.section) heading = '<hr class="section-break">';
+  }
+  return `${heading}<button class="step" data-do="go:${i}" title="${esc(q.title)}">
+    ${thumb(q, answers.get(id))}<span class="grow"><strong>${esc(q.title)}</strong>
+    <small class="row"></small></span></button>`;
+}
+function updateStep(step, id) {
+  const q = graph.byId.get(id);
+  const a = answers.get(id);
+  const img = step.querySelector('img');
+  const src = thumbUrl(q, a);
+  if (img.getAttribute('src') !== src) img.src = src;
+  const status = step.querySelector('small');
+  const [state, color, symbol] = stateOf(a);
+  const count = a.feedback.length + (a.note ? 1 : 0);
+  const display = state + ':' + count;
+  if (status.dataset.state === display) return;
+  status.dataset.state = display;
+  status.className = 'row ' + color;
+  status.innerHTML =
+    icon(symbol) + esc(state === 'Changes requested' ? 'Changes' : state) +
+    (q.changed ? '<span title="Updated" aria-label="Updated">' + icon('history') + '</span>' : '') +
+    (count ? `<span class="note-count" aria-label="${count} feedback items">${icon('note')}${count}</span>` : '');
+}
 function renderRail() {
   const rail = $('rail');
   rail.hidden = !railVisible();
   if (rail.hidden) return;
-  const top = $('steps')?.scrollTop || 0;
+  // A deck is immutable for the session. Keep its thumbnail nodes and scroll position.
+  if (!$('steps')) {
+    rail.innerHTML = `
+      <div class="row section"><span class="eyebrow">Screens · ${graph.order.length}</span>
+      ${ib('jump', 'Jump to screen', 'search', 'G')}${ib('rail', 'Close screens', 'close', 'Esc')}</div>
+      <div id="steps" class="scroll">${graph.order.map(railStep).join('')}</div>
+      <div class="rail-foot"></div>`;
+  }
+  rail.querySelector('[data-do="rail"]').hidden = !narrow.matches;
+  const steps = $('steps').querySelectorAll('.step');
+  steps.forEach((step, i) => updateStep(step, graph.order[i]));
+  const current = steps[edge().number - 1];
+  if (!current.hasAttribute('aria-current')) {
+    rail.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    current.setAttribute('aria-current', 'step');
+  }
   const flags = [...answers.values()].filter((a) => a.flagged).length;
-  rail.innerHTML = `
-    <div class="row section"><span class="eyebrow">Screens · ${graph.order.length}</span>
-    ${ib('jump', 'Jump to screen', 'search', 'G')}${narrow.matches ? ib('rail', 'Close screens', 'close', 'Esc') : ''}</div>
-    <div id="steps" class="scroll">${graph.order
-      .map((id, i) => {
-        const q = graph.byId.get(id),
-          a = answers.get(id),
-          route = graph.edges.get(id);
-        const [state, color, symbol] = stateOf(a);
-        const path =
-          route.branch?.steps[0] === id
-            ? '<div class="path row">' + icon('branch') + esc(route.branch.label) + '</div>'
-            : '';
-        return `${path}<button class="step" data-do="go:${i}" ${id === review.currentId ? 'aria-current="step"' : ''}
-        style="padding-left:${8 + Math.min(route.depth, 2) * 11}px" title="${esc(q.title)}">
-        ${thumb(q, a)}<span class="grow"><strong>${esc(q.title)}</strong>
-        <small class="row ${color}">${icon(symbol)}${esc(state === 'Changes requested' ? 'Changes' : state)}${q.changed ? '<span title="Updated" aria-label="Updated">' + icon('history') + '</span>' : ''}</small></span></button>`;
-      })
-      .join('')}</div>
-    ${
-      flags || changedIds.length
-        ? `<div class="rail-foot">
-      ${changedIds.length ? btn('changed', 'Updated · ' + changedIds.length, 'history', '.') : ''}
-      ${flags ? btn('flagged', 'Flagged · ' + flags, 'flag', 'J') : ''}</div>`
-        : ''
-    }`;
-  $('steps').scrollTop = top;
-  const current = rail.querySelector('[aria-current]');
-  current?.scrollIntoView({ block: 'nearest' });
+  const foot = rail.querySelector('.rail-foot');
+  if (foot.dataset.flags !== String(flags)) {
+    foot.dataset.flags = flags;
+    foot.hidden = !flags && !changedIds.length;
+    foot.innerHTML =
+      (changedIds.length ? btn('changed', 'Updated · ' + changedIds.length, 'history', '.') : '') +
+      (flags ? btn('flagged', 'Flagged · ' + flags, 'flag', 'J') : '');
+  }
+  current.scrollIntoView({ block: 'nearest' });
 }
 function layoutMode() {
   if (version !== 'current' || qNow().options.length === 1) return 'focus';
@@ -240,15 +270,11 @@ function layoutMode() {
   return 'focus';
 }
 function renderHeading() {
-  const q = qNow(),
-    route = edge();
-  const title = route.branch ? route.branch.label + ' / ' + q.title : q.title;
+  const q = qNow();
   const count = q.options.length;
   $('heading').innerHTML = `
-    <div class="heading-copy"><div class="row wrap"><h1>${esc(title)}</h1>
-      ${q.changed ? '<span class="muted">Updated</span>' : ''}
-      ${q.branches.length ? btn('branches', 'Branches · ' + q.branches.length, 'branch', 'B', 'outline textlink') : ''}
-      ${route.fork ? btn('fork', 'Back to fork', 'branch', '', 'outline textlink') : ''}</div>
+    <div class="heading-copy"><div class="row wrap"><h1>${esc(q.title)}</h1>
+      ${q.changed ? '<span class="muted">Updated</span>' : ''}</div>
       ${q.context ? '<p class="context">' + esc(q.context) + '</p>' : ''}
     </div><div class="row tools">
     ${option().previous ? tool(btn('versions', { current: 'After', before: 'Before', both: 'Before & after' }[version], 'history', 'D')) : ''}
@@ -296,15 +322,17 @@ function renderActions() {
     a = answer(),
     route = edge(),
     o = option();
-  const pos = route.branch?.steps ?? graph.main;
+  const counter = `<button type="button" data-do="counter" class="count" title="Jump to screen (G)"
+    aria-label="Screen ${route.number} of ${graph.order.length}, jump to screen">${route.number} / ${graph.order.length}${icon('down')}</button>`;
   const count = a.feedback.length + review.feedback.length + (a.note ? 1 : 0);
   const multi = q.options.length > 1;
   if (version === 'before') {
     $('actions').innerHTML =
       btn('after', 'Return to updated design', 'right', '', 'primary') +
       '<span class="grow"></span><small>Viewing the previous round</small>' +
+      counter +
       btn('prev', 'Back', 'left', '', 'outline icon', route.back ? '' : 'disabled') +
-      btn('next', route.returning ? 'Return' : route.next ? 'Next' : 'Summary', 'right', '', 'outline');
+      btn('next', route.next ? 'Next' : 'Summary', 'right', '', 'outline');
     return;
   }
   const rec = q.options.some((opt) => opt.recommended);
@@ -313,15 +341,15 @@ function renderActions() {
   $('actions').innerHTML = `
     ${!multi || (a.pick && changes(a)) ? btn('approve', approved ? (changes(a) ? 'With changes' : 'Approved') : changes(a) ? 'Approve changes' : 'Approve', 'check', 'A', approved ? 'on good' : 'outline') : ''}
     ${btn('revise', revising ? 'Undo ' + (multi ? 'rejection' : 'revision') : multi ? 'Reject all' : 'Request changes', multi ? 'close' : 'edit', 'X', revising ? 'on warn' : '')}
-    ${divider}${ib('pin', 'Pin feedback', 'pin', 'P', !!pin)}
-    ${btn('notes', 'Feedback' + (count ? ' · ' + count : q.previousFeedback.length ? ' · Previous' : ''), 'note', 'C', notesOpen ? 'on' : '')}
+    ${divider}${btn('pin', pin ? 'Cancel pin' : 'Pin', 'pin', 'P', pin ? 'on' : '')}
+    ${btn('notes', 'Feedback' + (count ? ' · ' + count : q.previousFeedback.length ? ' · Previous' : ''), 'note', 'C', notesOpen ? 'on' : '', 'aria-controls="notes" aria-expanded="' + notesOpen + '"')}
     ${ib('flag', a.flagged ? 'Remove flag' : 'Flag for later', 'flag', 'L', a.flagged)}
     ${rec ? ib('recommend', reveal ? 'Hide recommendation' : 'Reveal recommendation', 'star', 'M', reveal) : ''}
     ${o.link ? `<a href="${esc(o.link)}" class="icon" target="_blank" title="Open in Paper" aria-label="Open in Paper" rel="noopener noreferrer">${icon('external')}</a>` : ''}
     <span class="grow"></span>
-    <div class="row navigation"><span class="count">${pos.indexOf(q.id) + 1} / ${pos.length}</span>
+    <div class="row navigation">${counter}
     ${btn('prev', 'Back', 'left', '', 'outline icon', route.back ? '' : 'disabled')}
-    ${btn('next', route.returning ? 'Return' : route.next ? 'Next' : 'Summary', 'right', '', 'primary')}</div>`;
+    ${btn('next', route.next ? 'Next' : 'Summary', 'right', '', 'primary')}</div>`;
 }
 
 function positionFor(i, before) {
@@ -330,7 +358,7 @@ function positionFor(i, before) {
   return positions.get(id);
 }
 function placeCursor() {
-  const el = $('cursor');
+  const el = views[pane]?.frame.querySelector('.cursor');
   if (el && pin) {
     el.style.left = pin.x * 100 + '%';
     el.style.top = pin.y * 100 + '%';
@@ -387,7 +415,7 @@ function zoom(value) {
   placeCursor();
 }
 function activate(view) {
-  if (!view || pin) return;
+  if (!views.includes(view) || pin) return;
   pane = views.indexOf(view);
   const different = index !== view.i;
   index = view.i;
@@ -402,6 +430,7 @@ function activate(view) {
 }
 function renderCanvas() {
   const opts = qNow().options;
+  const points = answer().feedback.filter((f) => f.scope === 'point');
   const layout = layoutMode();
   const items =
     version === 'both'
@@ -416,10 +445,11 @@ function renderCanvas() {
   canvas.dataset.mode = layout;
   canvas.dataset.narrow = $('main').clientWidth < 700 ? 'yes' : 'no';
   const cols = layout === 'grid' ? Math.min(items.length, $('main').clientWidth < 700 ? 1 : 2) : items.length;
-  canvas.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0,1fr))';
-  canvas.style.gridTemplateRows = 'repeat(' + Math.ceil(items.length / cols) + ', minmax(0,1fr))';
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet pending';
+  sheet.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0,1fr))';
+  sheet.style.gridTemplateRows = 'repeat(' + Math.ceil(items.length / cols) + ', minmax(0,1fr))';
   canvas.classList.toggle('pinning', !!pin);
-  canvas.replaceChildren();
   views = [];
   for (const [i, before] of items) {
     const o = opts[i],
@@ -427,24 +457,27 @@ function renderCanvas() {
     const title = before ? 'Before' : version === 'both' ? 'After' : o.label;
     const tile = document.createElement('div');
     tile.className = 'tile' + (answer().pick === o.id && !before && opts.length > 1 ? ' chosen' : '');
-    const pins = answer()
-      .feedback.map((f, n) =>
-        !before && f.scope === 'point' && f.optionId === o.id
-          ? `<button class="pin ${f.kind}" style="left:${f.x * 100}%;top:${f.y * 100}%" data-do="edit:${n}" title="${esc(f.text)}" aria-label="Pin ${n + 1} · ${esc(f.text)}">${n + 1}</button>`
+    const pins = points
+      .map((f, n) =>
+        !before && f.optionId === o.id
+          ? `<button type="button" class="pin ${f.kind}${activePin === f.id ? ' selected' : ''}"
+            style="left:${f.x * 100}%;top:${f.y * 100}%" data-do="showPin:${answer().feedback.indexOf(f)}"
+            aria-controls="notes" title="${esc(f.text)}" aria-label="Pin ${n + 1} · ${esc(f.text)}">${n + 1}</button>`
           : ''
       )
       .join('');
     const draft = review.draft;
-    const editingPin = !before && draft?.scope === 'point' && draft.optionId === o.id;
+    const editingPin = !before && draft?.scope === 'point' && draft.optionId === o.id &&
+      !points.some((f) => f.id === draft.id);
     const caption = items.length > 1 || before;
     tile.innerHTML = `${caption ? '<div class="row caption">' + (version === 'current' ? key(i + 1) : '') + '<span class="clip">' + esc(title) + '</span></div>' : ''}
       <div class="viewport" tabindex="0" role="region" aria-label="${esc(title)}">
         <div class="frame"><img alt="${esc(o.label + (before ? ' (previous)' : ''))}" draggable="false">${pins}
           ${editingPin ? `<span class="cursor" style="left:${draft.x * 100}%;top:${draft.y * 100}%">${icon('target')}</span>` : ''}
-          ${pin && i === index && !before ? '<span id="cursor" class="cursor">' + icon('target') + '</span>' : ''}
+          ${pin && i === index && !before ? '<span class="cursor">' + icon('target') + '</span>' : ''}
         </div>
       </div>`;
-    canvas.append(tile);
+    sheet.append(tile);
     const box = tile.querySelector('.viewport'),
       frame = tile.querySelector('.frame'),
       image = tile.querySelector('img');
@@ -453,19 +486,6 @@ function renderCanvas() {
     box.addEventListener('scroll', () => track(v));
     box.addEventListener('focusin', () => activate(v));
     box.addEventListener('pointerdown', () => activate(v));
-    image.addEventListener('load', () => {
-      if (!views.includes(v)) return;
-      measure(v);
-      if (!before && !answer().seen) {
-        answer().seen = true;
-        renderRail();
-        persist();
-      }
-    });
-    image.addEventListener('error', () => {
-      if (views.includes(v)) error('Unable to display ' + o.label + '. Check the exported image.');
-    });
-    image.src = data.imageUrl;
     frame.addEventListener('click', (e) => {
       if (e.target.closest('button') || before) return;
       if (pin) {
@@ -486,9 +506,59 @@ function renderCanvas() {
     views.findIndex((v) => v.i === index && !v.before)
   );
   views[pane].tile.classList.add('active');
-  views.forEach(measure);
   updateZoomLabel();
+  presentGrid(sheet, views);
+}
+
+async function decodeImage(view) {
+  const { image, data } = view;
+  image.src = data.imageUrl;
+  try {
+    await image.decode();
+  } catch {
+    const message = document.createElement('span');
+    message.className = 'image-error';
+    message.setAttribute('role', 'alert');
+    message.textContent = 'Unable to display ' + image.alt + '. Check the exported image.';
+    image.replaceWith(message);
+  }
+}
+
+async function presentGrid(sheet, batch) {
+  // Keep the last decoded grid visible. A rapid second navigation drops only the pending one.
+  const canvas = $('canvas');
+  canvas.querySelector('.pending')?.remove();
+  const previous = canvas.firstElementChild;
+  const images = previous?.querySelectorAll('.frame img');
+  canvas.append(sheet);
+  if (batch.every((v, i) => images?.[i]?.getAttribute('src') === v.data.imageUrl)) {
+    // Redrawing feedback or choosing a comparison can reuse the images synchronously.
+    batch.forEach((v, i) => {
+      v.image.replaceWith(images[i]);
+      v.image = images[i];
+    });
+  } else {
+    canvas.inert = true;
+    canvas.setAttribute('aria-busy', 'true');
+    batch.forEach(measure);
+    await Promise.all(batch.map(decodeImage));
+    if (views !== batch) return; // Navigated again or opened the summary.
+  }
+
+  previous?.remove();
+  sheet.classList.remove('pending');
+  canvas.inert = false;
+  canvas.removeAttribute('aria-busy');
+  batch.forEach(measure);
   placeCursor();
+  if (activePin) revealActivePin();
+  if (batch[pane].restoreFocus && document.activeElement === $('main')) restore('@canvas');
+  if (!answer().seen && batch.some((v) => !v.before) && batch.every((v) => v.image.isConnected)) {
+    answer().seen = true;
+    const step = $('steps')?.querySelector('[aria-current]');
+    if (step && railVisible()) updateStep(step, review.currentId);
+    persist();
+  }
 }
 new ResizeObserver(() => {
   if (!deck || done || summary || busy) return;
@@ -500,7 +570,10 @@ new ResizeObserver(() => {
     renderHeading();
     renderOptions();
     renderCanvas();
-  } else views.forEach(measure);
+  } else {
+    views.forEach(measure);
+    if (activePin) revealActivePin();
+  }
 }).observe($('canvas'));
 
 function remember() {
@@ -510,11 +583,15 @@ function remember() {
   );
 }
 function restore(name) {
+  if (name === '@canvas' && $('canvas').hasAttribute('aria-busy')) {
+    views[pane].restoreFocus = true;
+    name = 'main';
+  }
   const target =
     name === '@canvas'
       ? views[pane]?.box
       : [...document.querySelectorAll('[data-do]')].find(
-          (el) => el.dataset.do === name && el.getClientRects().length
+          (el) => el.dataset.do === name && !el.closest('[inert]') && el.getClientRects().length
         );
   (target || $('main')).focus({ preventScroll: true });
 }
@@ -546,12 +623,14 @@ function go(id) {
   const a = answers.get(id);
   index = startingOption(graph.byId.get(id), a);
   review.currentId = id;
+  activePin = null;
   version = 'current';
   positions.clear();
   pin = null;
   reveal = mobileRail = summary = false;
   $('summary').replaceChildren();
   if (narrow.matches) notesOpen = false;
+  if (notesOpen) lastFocus = 'notes';
   draw('main');
   $('announce').textContent = qNow().title;
   persist();
@@ -604,6 +683,7 @@ function clean(toggle) {
   }
   if (toggle) {
     notesOpen = false;
+    activePin = null;
     $('workspace').insertAdjacentHTML(
       'beforeend',
       btn('clean', 'Exit focus', '', 'Esc', 'exit-clean outline', 'id="leave"')
@@ -626,69 +706,100 @@ function scopeLabel(f, q = qNow()) {
     case 'flow':
       return 'Entire flow';
     case 'screen':
-      return 'Screen';
+      return 'This screen';
     case 'transition':
       return 'To ' + graph.byId.get(f.to).title;
     case 'option':
       return o.label;
     case 'point':
-      return o.label + ' · ' + Math.round(f.x * 100) + '%, ' + Math.round(f.y * 100) + '%';
+      return q.options.length > 1 ? 'Pinned on ' + o.label : 'Pinned spot';
   }
 }
 function kindLabel(f) {
-  return f.kind === 'request' ? 'Change request' : 'Comment';
+  return f.kind === 'request' ? 'Change request' : 'Note';
+}
+function pinLocation(f) {
+  return Math.round(f.x * 100) + '%, ' + Math.round(f.y * 100) + '%';
+}
+function feedbackSummary(a, q) {
+  let number = 0;
+  return a.feedback.map((f) => {
+    const scope = f.scope === 'point'
+      ? 'Pin ' + ++number + ' · ' + scopeLabel(f, q) + ' · ' + pinLocation(f)
+      : scopeLabel(f, q);
+    return `<p><b>${kindLabel(f)} · ${esc(scope)}</b> — ${esc(f.text)}</p>`;
+  }).join('');
 }
 function noteCards(list, flow = false) {
-  return list
-    .map(
-      (f, i) => `<div class="note">
-    <strong class="${f.kind === 'request' ? 'warn' : ''}">${kindLabel(f)}</strong>
-    <div class="muted">${f.scope === 'point' ? 'Pin ' + (i + 1) + ' · ' : ''}${esc(scopeLabel(f))}</div>
-    <p>${esc(f.text)}</p><div class="row">
+  let number = 0;
+  return list.map((f, i) => {
+    const point = f.scope === 'point';
+    if (point) number++;
+    if (review.draft?.id === f.id) return '';
+    const selected = activePin === f.id;
+    const marker = point
+      ? `<button type="button" class="locate ${f.kind}" data-do="locate:${i}"
+          title="Show pin ${number} · ${pinLocation(f)}" aria-label="Show pin ${number} on design"
+          ${review.draft ? 'disabled' : ''}>${number}</button>`
+      : '';
+    const scope = point && qNow().options.length === 1 ? '' : scopeLabel(f);
+    const actions = review.draft ? '' : `<div class="row note-actions">
       ${btn((flow ? 'editFlow:' : 'edit:') + i, 'Edit')}
       ${btn((flow ? 'delFlow:' : 'del:') + i, 'Remove')}
-    </div></div>`
-    )
-    .join('');
+    </div>`;
+    return `<div class="note${selected ? ' selected' : ''}">
+      <div class="row">${marker}<strong class="${f.kind === 'request' ? 'warn' : ''}">${kindLabel(f)}</strong>
+      ${scope ? '<span class="muted clip" title="' + esc(scope) + '">· ' + esc(scope) + '</span>' : ''}</div>
+      <p>${esc(f.text)}</p>${actions}</div>`;
+  }).join('');
 }
 function renderNotes() {
   const panel = $('notes'),
     f = review.draft,
     a = answer(),
     q = qNow();
-  panel.hidden = !notesOpen;
-  if (!notesOpen) {
-    panel.replaceChildren();
-    return;
-  }
+  panel.inert = !notesOpen;
+  if (!notesOpen) return;
+  const body = $('notes-body');
+  const top = body.dataset.screen === q.id ? body.querySelector('.scroll')?.scrollTop : 0;
+  body.dataset.screen = q.id;
   const old = q.previousFeedback
     .map((t) => '<div class="note"><strong>Previous round</strong><p>' + esc(t) + '</p></div>')
     .join('');
-  const legacy = a.note
+  const legacy = a.note && f?.id !== 'legacy'
     ? '<div class="note"><strong>Earlier note</strong><p>' +
       esc(a.note) +
       '</p>' +
-      btn('oldNote', 'Edit') +
+      (f ? '' : btn('oldNote', 'Edit')) +
       '</div>'
     : '';
   const cards = old + legacy + noteCards(a.feedback) + noteCards(review.feedback, true);
-  panel.innerHTML = `<div class="section row"><h2>Feedback</h2>${ib('closeNotes', 'Close feedback', 'close', 'Esc')}</div>
-    <div class="scroll">${cards || '<p class="empty">Add a comment or request a change. Use P to pin it to the design.</p>'}</div>
-    <div class="composer" id="composer"></div>`;
-  if (!f) {
+  const empty = f ? '' : `<p class="empty">${icon('note')}No feedback on this screen yet.</p>`;
+  body.innerHTML = `<div class="section row"><h2>Feedback</h2>${ib('closeNotes', f ? 'Save and close feedback' : 'Close feedback', 'close', 'Esc')}</div>
+    <div class="scroll">${cards || empty}</div>
+    <div class="composer${f ? ' writing' : ''}" id="composer"></div>`;
+  if (f) {
+    renderComposer(f, q, a);
+  } else {
     $('composer').innerHTML =
       '<div class="row wrap">' +
-      btn('note', 'Add feedback', 'plus', 'N', 'primary') +
+      btn('note', 'Add note', 'plus', 'N', 'primary grow') +
       btn('pin', 'Pin', 'pin', 'P', 'outline') +
       '</div>';
-    return;
   }
+  body.querySelector('.scroll').scrollTop = top || 0;
+  body.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
+}
+function renderComposer(f, q, a) {
   const scopes = [
     { scope: 'screen' },
     ...(q.options.length > 1 ? q.options.map((o) => ({ scope: 'option', optionId: o.id })) : []),
-    ...edge().targets.map((to) => ({ scope: 'transition', to })),
-    { scope: 'flow' },
   ];
+  const next = edge().next;
+  if (next) scopes.push({ scope: 'transition', to: next });
+  // A saved comment may refer to a former destination in an older deck.
+  if (f.scope === 'transition' && f.to !== next) scopes.push({ scope: 'transition', to: f.to });
+  scopes.push({ scope: 'flow' });
   if (f.scope === 'point') scopes.unshift({ scope: f.scope, optionId: f.optionId, x: f.x, y: f.y });
   const choices = scopes
     .map(
@@ -696,34 +807,53 @@ function renderNotes() {
         `<option value="${i}" ${s.scope === f.scope && s.optionId === f.optionId && s.to === f.to ? 'selected' : ''}>${esc(scopeLabel(s))}</option>`
     )
     .join('');
+  const editing = f.id === 'legacy' || [...a.feedback, ...review.feedback].some((item) => item.id === f.id);
+  const heading = f.revision
+    ? (q.options.length > 1 ? 'Reject all and request changes' : 'Request changes')
+    : editing ? 'Edit feedback' : '';
   $('composer').innerHTML = `
-    ${
-      f.revision
-        ? '<strong>' +
-          (q.options.length > 1 ? 'Reject all and request changes' : 'Request changes') +
-          '</strong>'
-        : tool(
-            btn('comment', 'Comment', '', '', f.kind === 'comment' ? 'on' : '') +
-              btn('request', 'Request change', '', '', f.kind === 'request' ? 'on' : '')
-          )
-    }
-    <label for="scope">Applies to</label><select id="scope">${choices}</select>
-    <textarea id="message" rows="4" maxlength="20000" aria-label="Feedback text" placeholder="What did you notice?"></textarea>
-    <div class="row wrap">${btn('discard', 'Cancel')}<span class="grow"></span>
+    ${heading ? '<strong>' + heading + '</strong>' : ''}
+    ${f.revision ? '' : `<div class="scope"><span id="scope-icon"></span>
+      <select name="scope" id="scope" aria-label="Applies to">${choices}</select>${icon('down')}</div>`}
+    <textarea id="message" name="message" rows="4" maxlength="20000" aria-label="Feedback text"></textarea>
+    ${f.revision ? '' : `<label class="request-toggle" for="request">
+      <input type="checkbox" id="request" name="request" ${f.kind === 'request' ? 'checked' : ''}>
+      Request a change</label>`}
+    <div class="row save-note">${btn('discard', 'Cancel')}<span class="grow"></span>
     ${btn('store', 'Save', '', sendKey, 'primary', 'id="store"')}</div>`;
-  if (f.revision) $('scope').disabled = true;
   $('message').value = f.text;
   $('store').disabled = !f.text.trim();
+  function updateKind() {
+    const request = f.kind === 'request';
+    $('message').placeholder = request ? 'What should change?' : 'Write a note…';
+    const label = request ? 'Save request' : 'Save note';
+    $('store').querySelector('span').textContent = label;
+    $('store').setAttribute('aria-label', label);
+    $('store').title = label + ' (' + sendKey + ')';
+  }
+  updateKind();
   $('message').oninput = (e) => {
     f.text = e.target.value;
     $('store').disabled = !f.text.trim();
     persist(160);
   };
+  if (f.revision) return;
+  $('request').onchange = (e) => {
+    f.kind = e.target.checked ? 'request' : 'comment';
+    updateKind();
+    persist();
+  };
+  function updateScope() {
+    $('scope-icon').innerHTML = icon({ point: 'pin', flow: 'list', transition: 'right' }[f.scope] || 'focus');
+    $('scope').title = f.scope === 'point' ? scopeLabel(f) + ' · ' + pinLocation(f) : scopeLabel(f);
+  }
+  updateScope();
   $('scope').onchange = (e) => {
     const wasPin = f.scope === 'point';
     const next = scopes[Number(e.target.value)];
     for (const field of ['optionId', 'x', 'y', 'to', 'artboardId']) delete f[field];
     Object.assign(f, next);
+    updateScope();
     if (wasPin || next.scope === 'point') renderCanvas();
     persist();
   };
@@ -734,7 +864,8 @@ function startDraft(kind, scope = 'screen', extra = {}) {
     version = 'current';
     draw();
   }
-  lastFocus = remember();
+  keepNotesOpen = notesOpen;
+  if (!notesOpen) lastFocus = remember();
   review.draft = { id: crypto.randomUUID(), screenId: review.currentId, kind, scope, text: '', ...extra };
   resumeDraft();
   persist();
@@ -742,6 +873,7 @@ function startDraft(kind, scope = 'screen', extra = {}) {
 function resumeDraft() {
   if (document.body.classList.contains('clean')) clean(false);
   notesOpen = true;
+  activePin = review.draft.scope === 'point' ? review.draft.id : null;
   mobileRail = false;
   renderRail();
   renderActions();
@@ -752,16 +884,19 @@ function resumeDraft() {
     renderHeading();
     renderOptions();
     renderCanvas();
-  }
-  $('message').focus();
+  } else $('canvas').querySelector('.pin.selected')?.classList.remove('selected');
+  $('message').focus({ preventScroll: true });
 }
 function removeFeedback(id) {
   const a = answer();
-  a.feedback = a.feedback.filter((f) => f.id !== id);
-  review.feedback = review.feedback.filter((f) => f.id !== id);
+  if (activePin === id) activePin = null;
+  for (const list of [a.feedback, review.feedback]) {
+    const i = list.findIndex((item) => item.id === id);
+    if (i >= 0) list.splice(i, 1);
+  }
   if (!changes(a) && a.decision === 'approve-with-changes') a.decision = 'approved';
 }
-function finishDraft(save) {
+function finishDraft(save, close = false) {
   const f = review.draft;
   if (save && !f.text.trim()) return resumeDraft();
   if (f.revision) {
@@ -774,17 +909,25 @@ function finishDraft(save) {
   if (save) {
     const { screenId, ...item } = f;
     const a = answer();
-    removeFeedback(f.id);
-    if (f.id === 'legacy') a.note = '';
-    if (item.scope === 'flow') review.feedback.push(item);
+    const list = item.scope === 'flow' ? review.feedback : a.feedback;
+    const existing = list.findIndex((saved) => saved.id === item.id);
+    if (existing >= 0) list[existing] = item;
     else {
-      a.feedback.push(item);
-      if (item.kind === 'request' && a.decision.startsWith('approve')) a.decision = 'pending';
+      removeFeedback(f.id);
+      list.push(item);
     }
+    if (f.id === 'legacy') a.note = '';
+    if (!changes(a) && a.decision === 'approve-with-changes') a.decision = 'approved';
+    if (item.scope !== 'flow' && item.kind === 'request' && a.decision.startsWith('approve'))
+      a.decision = 'pending';
+    $('announce').textContent = kindLabel(item) + ' saved';
   }
   delete review.draft;
-  notesOpen = false;
-  draw(lastFocus);
+  notesOpen = keepNotesOpen && !close;
+  keepNotesOpen = false;
+  activePin = notesOpen && answer().feedback.some((item) => item.id === f.id && item.scope === 'point')
+    ? f.id : null;
+  draw(notesOpen ? 'note' : lastFocus);
   if (returnToSummary) {
     returnToSummary = false;
     openSummary();
@@ -793,9 +936,31 @@ function finishDraft(save) {
   persist();
 }
 function closeNotes() {
-  if (review.draft) return finishDraft(!!review.draft.text.trim());
+  if (review.draft) return finishDraft(!!review.draft.text.trim(), true);
   notesOpen = false;
+  activePin = null;
   draw(lastFocus);
+}
+function revealActivePin() {
+  const marker = $('canvas').querySelector('.sheet:not(.pending) .pin.selected');
+  if (!marker) return;
+  const box = marker.closest('.viewport').getBoundingClientRect();
+  const rect = marker.getBoundingClientRect();
+  if (rect.left < box.left || rect.right > box.right || rect.top < box.top || rect.bottom > box.bottom)
+    marker.scrollIntoView({ block: 'center', inline: 'center' });
+}
+function showPin(i, locate) {
+  const f = answer().feedback[i];
+  if (!locate && activePin === f.id && notesOpen) return closeNotes();
+  if (document.body.classList.contains('clean')) clean(false);
+  activePin = f.id;
+  index = qNow().options.findIndex((o) => o.id === f.optionId);
+  if (version === 'before' || !option().previous) version = 'current';
+  lastFocus = 'showPin:' + i;
+  notesOpen = !locate || !narrow.matches;
+  mobileRail = false;
+  draw(locate ? lastFocus : 'edit:' + i);
+  $('announce').textContent = kindLabel(f) + '. ' + f.text;
 }
 function startPin() {
   if (review.draft) return resumeDraft();
@@ -806,6 +971,7 @@ function startPin() {
     return;
   }
   notesOpen = false;
+  activePin = null;
   if (version === 'before') version = 'current';
   draw('main');
   const v = views[pane];
@@ -844,6 +1010,8 @@ function openSummary() {
   acknowledged = false;
   summary = true;
   notesOpen = false;
+  $('notes').inert = true;
+  activePin = null;
   views = [];
   draw();
   $('summary').scrollTop = 0;
@@ -857,22 +1025,27 @@ function renderSummary() {
   const approval = requests ? 'approve-with-changes' : 'approved';
   const lines = items
     .map((a, i) => {
-      const q = graph.byId.get(a.id),
-        route = graph.edges.get(a.id);
+      const q = graph.byId.get(a.id);
       const [status, color, symbol] = stateOf(a);
       const picked = q.options.find((o) => o.id === a.pick);
       return `<div class="entry"><button class="line" data-do="go:${i}">${thumb(q, a)}
-      <span class="grow">${route.branch ? '<small>' + esc(route.branch.label) + ' / </small>' : ''}${esc(q.title)}
+      <span class="grow">${q.section ? '<small>' + esc(q.section) + ' / </small>' : ''}${esc(q.title)}
       ${picked ? '<br><small>' + esc(picked.label) + '</small>' : ''}</span>
       <span class="status row ${color}">${icon(symbol)}${esc(status)}</span>${icon('right')}</button>
       ${a.note ? '<p>' + esc(a.note) + '</p>' : ''}
-      ${a.feedback.map((f) => `<p><b>${kindLabel(f)} · ${esc(scopeLabel(f, q))}</b> — ${esc(f.text)}</p>`).join('')}</div>`;
+      ${feedbackSummary(a, q)}</div>`;
     })
     .join('');
   const choice = (id, label, disabled) =>
     `<label><input type="radio" name="outcome" value="${id}" ${disabled ? 'disabled' : ''} ${outcome === id ? 'checked' : ''}>${label}</label>`;
+  const jumpToFirst = (list, label) => list.length
+    ? btn('go:' + (graph.edges.get(list[0].id).number - 1), label + ' · ' + list.length, 'right', '', 'outline')
+    : '';
   $('summary').innerHTML = `<div class="report">
-    <h1>Review summary</h1><p class="muted">${items.length - unseen.length} of ${items.length} screens viewed · ${items.filter((a) => a.flagged).length} flagged</p>
+    <div class="row wrap report-header">
+      <div class="grow"><h1>Review summary</h1><p class="muted">${items.length - unseen.length} of ${items.length} screens viewed · ${items.filter((a) => a.flagged).length} flagged</p></div>
+      ${jumpToFirst(pending, 'Needs attention')}${jumpToFirst(unseen, 'Unseen')}
+    </div>
     <div class="box list">${lines}</div>
     <div class="row"><h2 class="grow">Flow feedback</h2>${btn('flow', 'Add feedback', 'plus', 'N', 'outline')}</div>
     ${
@@ -909,9 +1082,8 @@ const shortcuts = [
   [
     'Navigate',
     [
-      ['←  →', 'Previous / next screen'],
-      ['B', 'Explore branches'],
-      ['G', 'Jump to screen'],
+      ['←  →', 'Previous / next screen in sidebar order'],
+      ['G', 'Jump by screen, section or number'],
       ['T', 'Toggle screen list'],
       ['L / J', 'Flag / next flagged'],
       [',  .', 'Previous / next update'],
@@ -943,7 +1115,7 @@ const shortcuts = [
     'Feedback',
     [
       ['C', 'Show feedback and previous notes'],
-      ['N', 'New comment'],
+      ['N', 'New note or change request'],
       ['P', 'Pin to design'],
       ['W A S D', 'Move pin · Shift for fine steps'],
       ['Enter', 'Place pin'],
@@ -977,16 +1149,16 @@ function menu(title, entries) {
 }
 function jump() {
   const list = graph.order.map((id, i) => {
-    const route = graph.edges.get(id);
+    const q = graph.byId.get(id);
     return btn(
       'go:' + i,
-      i + 1 + '. ' + (route.branch ? route.branch.label + ' / ' : '') + graph.byId.get(id).title,
+      i + 1 + '. ' + (q.section ? q.section + ' / ' : '') + q.title,
       answers.get(id).flagged ? 'flag' : ''
     );
   });
   modal(
     'Jump to screen',
-    '<input type="search" id="query" aria-label="Screen name or number" placeholder="Find a screen…"><div class="menu" id="results"></div>'
+    '<input type="search" id="query" name="query" aria-label="Screen, section or number" placeholder="Find a screen, section or number…"><div class="menu" id="results"></div>'
   );
   const query = $('query');
   function search() {
@@ -995,7 +1167,11 @@ function jump() {
       list
         .filter((_, i) => {
           const q = graph.byId.get(graph.order[i]);
-          return q.title.toLowerCase().includes(value) || String(i + 1) === value;
+          return (
+            q.title.toLowerCase().includes(value) ||
+            q.section.toLowerCase().includes(value) ||
+            String(i + 1) === value
+          );
         })
         .join('') || '<p class="empty">No matching screens</p>';
   }
@@ -1003,9 +1179,19 @@ function jump() {
   query.onkeydown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      $('results').querySelector('button')?.click();
+      const number = Number(query.value.trim());
+      const match = $('results').querySelector('[data-do="go:' + (number - 1) + '"]');
+      (match || $('results').querySelector('button'))?.click();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      $('results').querySelector('button')?.focus();
     }
-    if (e.key === 'ArrowDown') $('results').querySelector('button')?.focus();
+  };
+  $('results').onkeydown = (e) => {
+    if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    if (e.key === 'ArrowUp') (e.target.previousElementSibling || query).focus();
+    else e.target.nextElementSibling?.focus();
   };
   search();
 }
@@ -1021,7 +1207,7 @@ function doAction(action) {
     i = Number(arg);
   if (
     review.draft &&
-    !['closeNotes', 'notes', 'comment', 'request', 'discard', 'store', 'help', 'save'].includes(cmd)
+    !['closeNotes', 'notes', 'discard', 'store', 'help', 'save'].includes(cmd)
   )
     return resumeDraft();
   if (
@@ -1079,22 +1265,12 @@ function doAction(action) {
       restore('rail');
       if (mobileRail) $('rail').querySelector('[aria-current]').focus();
       break;
+    case 'counter':
     case 'jump':
       jump();
       break;
     case 'go':
       go(graph.order[i]);
-      break;
-    case 'branches':
-      if (q.branches.length)
-        menu(
-          'Explore a branch',
-          q.branches.map((b) => ['go:' + graph.order.indexOf(b.steps[0]), b.label, 'branch'])
-        );
-      else if (edge().fork) go(edge().fork);
-      break;
-    case 'fork':
-      go(edge().fork);
       break;
     case 'prev':
       go(edge().back);
@@ -1195,6 +1371,10 @@ function doAction(action) {
     case 'pin':
       startPin();
       break;
+    case 'showPin':
+    case 'locate':
+      showPin(i, cmd === 'locate');
+      break;
     case 'place':
       placePin();
       break;
@@ -1208,6 +1388,8 @@ function doAction(action) {
     case 'notes':
       if (notesOpen) return closeNotes();
       if (document.body.classList.contains('clean')) clean(false);
+      if (!a.feedback.length && !a.note && !q.previousFeedback.length && !review.feedback.length)
+        return startDraft('comment');
       lastFocus = remember();
       notesOpen = true;
       mobileRail = false;
@@ -1227,13 +1409,6 @@ function doAction(action) {
         startDraft('comment', 'flow');
       } else doAction('notes');
       break;
-    case 'comment':
-    case 'request':
-      review.draft.kind = cmd;
-      renderNotes();
-      $('message').focus();
-      persist();
-      break;
     case 'store':
       finishDraft(true);
       break;
@@ -1251,16 +1426,10 @@ function doAction(action) {
     }
     case 'del':
     case 'delFlow': {
-      menu('Remove this feedback?', [
-        ['remove:' + cmd + '-' + i, 'Remove feedback', 'close'],
-        ['dismiss', 'Keep it'],
-      ]);
-      break;
-    }
-    case 'remove': {
-      const [list, n] = arg.split('-');
-      removeFeedback((list === 'del' ? a.feedback : review.feedback)[n].id);
+      const f = (cmd === 'del' ? a.feedback : review.feedback)[i];
+      removeFeedback(f.id);
       draw('note');
+      $('announce').textContent = kindLabel(f) + ' removed';
       persist();
       break;
     }
@@ -1361,7 +1530,6 @@ document.addEventListener('keydown', (e) => {
         arrowleft: 'prev',
         arrowright: 'next',
         enter: 'next',
-        b: 'branches',
         t: 'rail',
         g: 'jump',
         l: 'flag',
@@ -1415,10 +1583,10 @@ async function init() {
   document.title = deck.title + ' · Pick Design';
   answers = new Map(data.answers.map((a) => [a.id, data.review ? a : freshAnswer(graph.byId.get(a.id), a)]));
   const first = graph.order.find((id) => !answers.get(id).seen);
-  review = data.review || { currentId: changedIds[0] || first || graph.main[0], feedback: [] };
+  review = data.review || { currentId: changedIds[0] || first || graph.order[0], feedback: [] };
   settings = { sidebar: true, layout: 'auto', sync: true, ...data.layout };
   const hash = /^#q=(\d+)$/.exec(location.hash);
-  if (hash && !review.draft) review.currentId = deck.questions[Number(hash[1]) - 1]?.id || review.currentId;
+  if (hash && !review.draft) review.currentId = graph.order[Number(hash[1]) - 1] || review.currentId;
   index = startingOption(qNow(), answer());
   draw('main');
   if (review.draft) resumeDraft();

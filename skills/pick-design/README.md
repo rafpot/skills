@@ -1,6 +1,6 @@
 # Pick Design
 
-Review a single screen, compare alternatives and walk a journey with optional branches in one session. The viewer follows your system appearance in the browser and in the optional Mac window. Paper images keep their original colours.
+Review a single screen, compare alternatives and walk through a complete journey in one session. The viewer follows your system appearance in the browser and in the optional Mac window. Paper images keep their original colours.
 
 ![Reviewing a flow](../../docs/pick-design.png)
 
@@ -13,7 +13,7 @@ node review.mjs example/flow.json
 node review.mjs example/deck.json
 ```
 
-The first demo starts on the updated business form. Press **D** to see the previous version, then **D** again to compare both. Use **G** to jump to Organize pages and **B** to explore the optional state. The second demo uses the original comparison format. Both use a fictional bakery.
+The first demo starts on the updated business form. Press **D** to see the previous version, then **D** again to compare both. Use **G** to jump to Organize pages and **→** to step through all five screens. The second demo uses the original comparison format. Both use a fictional bakery.
 
 The viewer serves only the review on a token-protected localhost URL. It saves progress to `<deck>.answers.json`, including flags, feedback drafts and the current screen. Reopen using the same command to resume. After sending, the command prints the submitted JSON and exits. Layout, sidebar visibility and synchronization preferences are local to this device.
 
@@ -28,11 +28,12 @@ The viewer serves only the review on a token-protected localhost URL. It saves p
 
 Use **Tab** and **Shift Tab** to focus controls and **Enter** or **Space** to activate them. The viewer leaves text editing and selection keys alone. Press **?** for the shortcut list.
 
+**Next** moves down one sidebar row and **Back** moves up one. Section headings group related screens. Click the counter to jump to a screen. The last screen leads to the summary, where **Unseen** and **Needs attention** jump to the first screen in each group. Older decks keep their original sidebar order and saved feedback automatically.
+
 | Keys | Action |
 |---|---|
-| ← → | Previous or next screen, even during zoom and comparisons |
-| B | Explore a branch. Its last step returns to the fork |
-| T / G | Toggle thumbnails or jump by title or number |
+| ← → | Previous or next screen in sidebar order, even during zoom and comparisons |
+| T / G | Toggle thumbnails or jump by title, section or number. Use ↑ ↓ and Enter to choose a result |
 | L / J | Flag a screen or visit the next flagged screen |
 | 1–9 / [ ] | Choose an option or just preview adjacent alternatives |
 | M | Reveal or hide the recommendation and reasoning |
@@ -43,13 +44,15 @@ Use **Tab** and **Shift Tab** to focus controls and **Enter** or **Space** to ac
 | F / Z | Fit width or see the original Paper dimensions |
 | Shift + arrows / Y | Pan or toggle synchronized scrolling and zoom |
 | D / , / . | Cycle after, before and both, or jump to the previous or next revision |
-| C / N | Show feedback and previous notes or start a new comment |
+| C / N | Open feedback or start a new note. If there’s no feedback yet, both open the editor |
 | P | Start a pin. Click a spot or use W A S D, hold Shift for fine movement and press Enter |
 | Esc | Leave a view or save nonempty feedback and close the editor. Cancel discards the edit |
 | R | Open the summary and choose a review outcome |
 | ⌘ Enter or Ctrl Enter | Save a draft or send the selected outcome from the summary |
 
-Use the feedback editor to choose **Comment** or **Request change** and its scope. A comment provides context. A request asks for an edit. Press **N** in the summary to add feedback for the whole flow.
+Write a note for context. Check **Request a change** when you want an edit. Use the menu above the text to choose what the note applies to. Press **N** in the summary for feedback on the whole flow.
+
+Select a saved pin to read its note. **Edit** lets you change the wording or toggle the request. Select a note’s number to find its pin on the design. The panel follows your system’s Reduce Motion setting.
 
 Viewing a step never approves it. The summary lets you approve the flow once, apply requests without another round, ask for a revised review, or send feedback only. Resolve flags and missing choices before approval. Confirm explicitly to include unseen screens.
 
@@ -76,4 +79,4 @@ The build script creates and ad-hoc signs `~/Library/Application Support/PickDes
 
 [SKILL.md](SKILL.md) describes the deck format, revision handoff and outcome rules. The two example decks share the images in `example/shots/`. The demo sources are in `example/source/`. Run `scripts/render-example-shots.sh` from the repository root to regenerate them.
 
-Run `node test.mjs` for the server and model checks. With Playwright and its Chromium and WebKit browsers available, `node test.mjs --ui` adds keyboard walkthroughs. The [original comparison walkthrough](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0) shows the earlier interface.
+Run `node test.mjs` for the server and model checks. With Playwright and its Chromium and WebKit browsers available, `node test.mjs --ui` adds keyboard, navigation, feedback and motion checks. The [original comparison walkthrough](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0) shows the earlier interface.

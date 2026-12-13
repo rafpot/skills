@@ -12,6 +12,8 @@ Design work is drawn in [Paper](https://paper.design) through its MCP server. Th
 
 When you are a parent with no worker, you do both roles yourself.
 
+**Act on every submitted comment, note and pin.** This applies to both roles, including approved screens, approved sessions and older feedback. The **Request a change** checkbox is optional. Approval preserves settled choices. It never cancels feedback or grants permission to implement production code.
+
 ## Parent
 
 1. **The Paper link.** Use the Paper project or page link from your brief or from the map's Notes. Otherwise ask the user to paste the link to the Paper project (or page) to design in. One Paper file serves one map or one build; parallel sessions share it, each on its own page.
@@ -27,11 +29,14 @@ When you are a parent with no worker, you do both roles yourself.
    - the Paper link;
    - its **page name**, named after the ticket or topic;
    - the order in which the user should see each screen and state, which scenarios belong together and where the user has a choice between designs.
-   - for a revision, the prior deck, original PNGs and submitted outcome, including picks, flags and feedback with its type, scope and pin coordinates.
+   - for a revision, the prior deck, original PNGs, outcome, picks, flags and all submitted feedback, including unresolved earlier items. Keep the original wording, scope, option IDs and pin coordinates.
    - what's already decided, and any approved artboards to start from;
    - the rules in the Worker section below.
-5. **Review.** When the worker returns the deck, tell the user which Paper page to open. Paper can't switch the page they're looking at. Call the Skill tool for `rafpot-skills:pick-design` (or `pick-design` if unnamespaced) and follow its launch and submission steps. Skip a repeat review when applying an already approved set of changes.
-6. **Follow the submitted outcome.** Use pick-design's answer rules. For `revise`, send requests to a worker and reopen the complete revised flow. For `approve-with-changes`, have the worker apply and verify the requested changes, then proceed without another round. For `approved`, proceed directly. For `feedback`, keep the decision open. Comments are context only. Record the outcome, page link and final approved artboards where the work is tracked.
+5. **Review.** When the worker returns a deck for review, tell the user which Paper page to open. Paper can't switch the page they're looking at. Call the Skill tool for `rafpot-skills:pick-design` (or `pick-design` if unnamespaced) and follow its launch and submission steps.
+6. **Resolve every item before closing the design.** Read all screen and flow feedback, including comments, requests, pins and legacy notes. Answer questions in chat. Send the worker every design concern and requested interaction, alternative or flow. Check each item against the worker's result and tell the user what changed or remains blocked. Never ask them to retag or repeat feedback.
+   - For any outcome, use step 5 to present new choices and previously unseen interactions or flows. Keep approved choices settled. If a comment on an approved supplier screen asks to see editing, have the worker draw the edit and save sequence and show it in Pick Design.
+   - For `approved` and `approve-with-changes`, skip a repeat review only for straightforward, verified edits that leave no new decision or unseen flow. For `revise`, reopen the full revised flow. For `feedback`, act on the feedback and keep approval open.
+   - Record the outcome, page link and approved artboards where the work is tracked. Keep unresolved items and new decisions open.
 
 ## Worker
 
@@ -40,8 +45,9 @@ When you are a parent with no worker, you do both roles yourself.
 - **Draw on your own page**, named as your brief says. Create it if it doesn't exist. Prefix every artboard with the page name. To build on an approved artboard from another page, duplicate it onto your page and leave the original alone.
 - **Draw the journey.** Use one frame per screen or state. At a real choice, duplicate the same base into 2–4 alternatives and change only what differs. Never fabricate a second alternative for a single design. Arrange every state in a single viewing order, including error and recovery states. Group related screens with the same `section` label. **Next** always advances one sidebar row.
 - **Prepare the review.** Call the Skill tool for `rafpot-skills:pick-design` (or `pick-design`), using only steps 1 and 2. Export PNGs with their actual numeric scale, artboard IDs and links. Keep recommendations and reasoning in the hidden recommendation fields. Never launch the viewer.
-- **Revisions.** Match requests to their flow, transition, screen, option or normalized pin. Keep comments as context. Preserve the old artboards and PNGs. Give the next round a new filename, stable logical IDs and the entire journey. Include `previous` and `previousFeedback` for changes, or `changed` for new steps. For approved edits, return the updated final artboards and verification to the parent.
-- **Return** `{ "pageName", "pageUrl", "deckPath", "artboards": [{ "id", "name" }] }` and flag any unresolved requests. Keep recommendations out of the parent’s opening message.
+- **Resolve all submitted feedback.** Read both `comment` and `request` items and legacy notes, including those on approved screens. Match each to its flow, transition, screen, alternative or normalized pin. Return answers to questions to the parent, address concerns in Paper and draw requested interactions, alternatives and flows. Preserve approved choices and verify each edit.
+- **Revisions.** Preserve the old artboards and PNGs. Give the next round a new filename, stable logical IDs and the entire journey. Include `previous` and scoped `previousFeedback` for changes, or `changed` for new steps. Include new choices and unseen flows in the deck for the parent to show even after approval. For straightforward approved edits with no new decision or unseen flow, return the updated artboards and verification.
+- **Return** `{ "pageName", "pageUrl", "deckPath", "artboards": [{ "id", "name" }] }` with a brief account of how each item was resolved, what needs review and any blockers. Keep recommendations out of the parent’s opening message.
 
 ## Tips
 

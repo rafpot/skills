@@ -105,6 +105,8 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 .thumb img { object-fit: contain; max-width: 100%; width: 100%; height: 46px }
 .step strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; font-weight: 570 }
 .step small { margin-top: 5px; gap: 4px; font-size: 11.5px; flex-wrap: wrap }
+.step-status { flex: 1 1 60px; min-width: 0; overflow-wrap: anywhere; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
 .step svg { width: 13px; height: 13px }
 .step .note-count { margin-left: auto; display: inline-flex; align-items: center; gap: 3px }
 .screen-section { margin: 16px 8px 6px; color: var(--muted); font-size: 12px; font-weight: 600 }
@@ -117,20 +119,45 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 #heading { padding: 18px 22px 8px; gap: 14px; flex-wrap: wrap }
 #heading .heading-copy { flex: 1 1 290px; min-width: 0 }
 .context { margin-top: 4px; color: var(--muted); max-width: 80ch; font-size: 12.5px }
+.alternative-count { color: var(--muted); font-size: 12px; font-weight: 550; border-left: 1px solid var(--edge); padding-left: 9px }
 .tools { gap: 6px; flex-wrap: wrap }
 .tool { display: inline-flex; padding: 2px; border-radius: 9px; gap: 1px; align-items: center }
 .tool button { min-height: 27px; border-radius: 6px; font-size: 12px; padding: 4px 7px }
 .tool button.icon { width: 28px; padding: 0 }
 .tool svg { width: 16px; height: 16px }
+.versions button { color: var(--muted); padding-inline: 10px }
+.versions button[aria-pressed=true] { background: var(--wash); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--edge) }
 #zoom-label { min-width: 49px; font-variant-numeric: tabular-nums }
 #canvas { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); flex: 1 0 155px; min-height: 0; min-width: 0; padding: 10px 12px 6px }
 .sheet { grid-area: 1 / 1; display: grid; gap: 6px; min-width: 0; min-height: 0 }
+#canvas:not([data-mode=focus]) .sheet { overflow: auto; padding-block: 2px }
 .sheet.pending { visibility: hidden }
 .image-error { display: grid; place-items: center; height: 100%; padding: 16px; color: var(--red) }
-.tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative }
+.tile { display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 0; position: relative }
 .tile.active .caption { color: var(--accent) }
 .caption { justify-content: center; padding: 2px 4px 6px; color: var(--muted); font-size: 12px; font-weight: 550 }
+.alternative { margin-inline: 10px; border-radius: 11px; background: var(--bg);
+  box-shadow: 0 0 0 1px var(--line); container-type: inline-size }
+.alternative-body { padding: 7px }
+.alternative .row { justify-content: space-between; flex-wrap: wrap; gap: 4px }
+.alternative p { padding: 4px 7px 2px; font-size: 12px; color: var(--muted) }
+.alternative [data-do^="preview:"] { flex: 1 1 120px; min-width: 0; justify-content: start; padding-inline: 7px; font-weight: 600 }
+.alternative [data-do^="preview:"] svg { width: 14px; color: var(--muted) }
+.choice-label { overflow-wrap: anywhere; min-width: 0 }
+.tile.active .alternative kbd, .choicebar [aria-current] kbd { background: var(--primary); color: var(--bg); border-color: transparent }
+.alternative .select-option { min-width: 122px }
+.tile:not(.active) .select-option kbd { display: none }
+.select-option.on { color: var(--green) }
+.select-option.on:hover:enabled { background: var(--hover); color: var(--ink) }
+.select-option svg { width: 15px }
+@container (max-width: 300px) {
+  .alternative button { padding-inline: 6px; font-size: 12px }
+  .alternative .select-option { min-width: 84px }
+  .alternative .select-option kbd, .alternative [data-do^="preview:"] svg { display: none }
+}
 .viewport { overflow: auto; min-height: 0; flex: 1; overscroll-behavior: contain; display: flex; padding: 10px; scrollbar-width: thin }
+.alternative + .viewport, .caption + .viewport { flex: 0 1 auto }
+.alternative + .viewport .frame { cursor: zoom-in }
 .viewport:focus-visible { outline-offset: -3px; border-radius: 8px }
 .frame { position: relative; margin: auto; flex: none; box-shadow: 0 0 0 1px #12122818,var(--shadow); border-radius: 4px }
 .frame img { display: block; width: 100%; height: 100%; user-select: none; border-radius: inherit }
@@ -150,10 +177,13 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 .pinning .frame { cursor: crosshair }
 #options { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 18px 14px }
 #options:empty { display: none }
-.choicebar { max-width: 100%; gap: 6px; padding: 4px; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line),var(--shadow); overflow: auto }
+.preview-controls { max-width: 100%; gap: 12px; justify-content: center }
+.choicebar { min-width: 0; gap: 6px; padding: 4px; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line),var(--shadow); overflow: auto }
 .choicebar button { max-width: 280px; padding: 6px 9px; min-width: 56px; flex-shrink: 1 }
-.choicebar button.active { background: var(--wash); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent) }
-.choicebar button[aria-pressed=true] kbd { background: var(--primary); color: var(--bg); border-color: transparent }
+.choicebar .choice-label { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.choicebar button[aria-current] { background: var(--wash); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent) }
+.choicebar .good { display: inline-flex }
+.preview-controls .select-option { min-height: 38px; background: var(--bg); box-shadow: 0 0 0 1px var(--line) }
 .choicebar button.icon { min-width: 24px; padding: 0 }
 .choicebar svg { width: 15px; height: 15px }
 .detail { text-align: center; max-width: 80ch; font-size: 12px; color: var(--muted) }
@@ -164,6 +194,7 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 .count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); padding-inline: 8px; gap: 4px }
 .count svg { width: 13px; height: 13px }
 body.clean :is(header,#rail,#heading,#options,#actions) { display: none !important }
+body.clean .alternative { display: none }
 body.clean #canvas { padding: 4px }
 body.clean #main { background: var(--stage) }
 .exit-clean { position: absolute; bottom: 14px; right: 16px; opacity: 0; z-index: 2 }
@@ -269,9 +300,19 @@ dialog h3 { margin: 16px 0 9px }
 @container (max-width: 700px) {
   #actions [data-do="notes"] span, #actions [data-do="revise"] span { display: none }
   #actions .navigation { gap: 4px }
+  .choicebar .choice-label { display: none }
+  .choicebar button { min-width: auto; flex-shrink: 0; padding-inline: 5px }
 }
 @container (max-width: 520px) {
   #actions [data-do="approve"] span, #actions .count svg { display: none }
+  #options { padding-inline: 8px }
+  .preview-controls { gap: 6px; flex-wrap: wrap }
+  .preview-controls .select-option kbd { display: none }
+  .choicebar { max-width: 100%; gap: 2px }
+  #actions { padding-inline: 6px; gap: 1px }
+  #actions :is(a,button):not(.count,[data-do="next"],[data-do="after"]) { padding-inline: 0; width: 30px }
+  #actions small { display: none }
+  #actions .count, #actions [data-do="next"] { padding-inline: 4px }
 }
 @media (prefers-reduced-motion: no-preference) {
   #notes { transition: width .25s cubic-bezier(.22,.75,.2,1), opacity .18s ease-out, visibility 0s }

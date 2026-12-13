@@ -58,6 +58,7 @@ const narrow = matchMedia('(max-width: 920px)');
 let deck, graph, answers, review, settings;
 let index = 0,
   version = 'current',
+  layoutOverride = null,
   reveal = false,
   notesOpen = false,
   summary = false;
@@ -167,15 +168,19 @@ async function submit() {
   }
 }
 
-function stateOf(a) {
+function stateOf(a, showLabel = true) {
   if (a.flagged) return ['Flagged', 'warn', 'flag'];
   if (a.decision === 'rejected') return ['Rejected', 'warn', 'close'];
   if (a.decision === 'revise') return ['Revise', 'warn', 'edit'];
   if (changes(a) && a.decision !== 'approve-with-changes') return ['Changes requested', 'warn', 'edit'];
   if (a.decision === 'approve-with-changes') return ['With changes', 'good', 'check'];
-  if (a.pick) return ['Picked ' + a.pick, 'good', 'check'];
+  const q = graph.byId.get(a.id);
+  if (a.pick && q.options.length > 1) {
+    const label = q.options.find((o) => o.id === a.pick).label;
+    return [showLabel ? 'Selected · ' + label : 'Selected', 'good', 'check'];
+  }
   if (a.decision === 'approved') return ['Approved', 'good', 'check'];
-  return [!a.seen ? 'Unseen' : graph.byId.get(a.id).options.length > 1 ? 'No pick' : 'Viewed', '', ''];
+  return [!a.seen ? 'Unseen' : q.options.length > 1 ? 'No selection' : 'Viewed', '', ''];
 }
 function thumbUrl(q, a) {
   return (q.options.find((o) => o.id === a.pick) || q.options[0]).imageUrl;
@@ -223,7 +228,8 @@ function updateStep(step, id) {
   status.dataset.state = display;
   status.className = 'row ' + color;
   status.innerHTML =
-    icon(symbol) + esc(state === 'Changes requested' ? 'Changes' : state) +
+    icon(symbol) + '<span class="step-status" title="' + esc(state) + '">' +
+    esc(state === 'Changes requested' ? 'Changes' : state) + '</span>' +
     (q.changed ? '<span title="Updated" aria-label="Updated">' + icon('history') + '</span>' : '') +
     (count ? `<span class="note-count" aria-label="${count} feedback items">${icon('note')}${count}</span>` : '');
 }
@@ -260,33 +266,66 @@ function renderRail() {
 }
 function layoutMode() {
   if (version !== 'current' || qNow().options.length === 1) return 'focus';
+  if (layoutOverride) return layoutOverride;
   if (settings.layout !== 'auto') return settings.layout;
   const count = qNow().options.length;
   const portrait = qNow().options.every((o) => o.width && o.width / o.height < 0.85);
   const w = $('main').clientWidth,
     h = $('main').clientHeight;
-  if (w / count >= (portrait ? 280 : 540)) return 'split';
+  if (w / count >= (portrait ? 280 : 380)) return 'split';
   if (!portrait && count === 4 && w >= 1020 && h >= 850) return 'grid';
   return 'focus';
+}
+function versionControls() {
+  if (!option().previous) return '';
+  const versions = [
+    ['before', 'Original', 'View the previous design'],
+    ['current', 'Updated', 'View the new designs'],
+    ['both', 'Compare', 'Compare the original with ' + option().label],
+  ];
+  return '<div class="tool versions" role="group" aria-label="Design version">' +
+    versions.map(([id, label, hint]) =>
+      `<button data-do="version:${id}" aria-pressed="${version === id}" title="${esc(hint)} (D)">${label}</button>`
+    ).join('') + '</div>';
 }
 function renderHeading() {
   const q = qNow();
   const count = q.options.length;
   $('heading').innerHTML = `
     <div class="heading-copy"><div class="row wrap"><h1>${esc(q.title)}</h1>
-      ${q.changed ? '<span class="muted">Updated</span>' : ''}</div>
+      ${count > 1 ? '<span class="alternative-count">' + count + ' alternatives</span>' : ''}
+      ${q.changed && !option().previous ? '<span class="muted">Updated</span>' : ''}</div>
       ${q.context ? '<p class="context">' + esc(q.context) + '</p>' : ''}
     </div><div class="row tools">
-    ${option().previous ? tool(btn('versions', { current: 'After', before: 'Before', both: 'Before & after' }[version], 'history', 'D')) : ''}
-    ${count > 1 ? tool(ib('layouts', 'Layout · ' + layoutMode(), 'current' === version ? layoutMode() : 'focus', 'V')) : ''}
+    ${versionControls()}
+    ${count > 1 && layoutMode() === 'focus' ? tool(btn('showAll', 'Show all', 'split')) : ''}
+    ${count > 1 ? tool(ib('layouts', 'Comparison layout · ' + layoutMode(), layoutMode(), 'V')) : ''}
     ${count > 1 || version === 'both' ? tool(ib('sync', 'Sync zoom and scrolling', 'link', 'Y', settings.sync)) : ''}
     ${tool(ib('out', 'Zoom out', 'minus', '−') + '<button id="zoom-label" data-do="zoom" title="Zoom options">Fit</button>' + ib('in', 'Zoom in', 'plus', '+'))}
     ${tool(ib('clean', 'Distraction-free view', 'expand', 'Space'))}
     </div>`;
 }
+function selectButton(i) {
+  const o = qNow().options[i];
+  const selected = answer().pick === o.id;
+  const action = selected ? 'Deselect' : 'Select';
+  return `<button data-do="select:${i}" class="select-option ${selected ? 'on good' : 'outline'}"
+    aria-label="${action} ${esc(o.label)}" title="${action} ${esc(o.label)}">
+    ${selected ? icon('check') : ''}${action}${key('A')}</button>`;
+}
+function previewButton(o, i, gallery) {
+  const chosen = answer().pick === o.id;
+  const active = !gallery && i === index;
+  const label = 'Preview ' + o.label + (chosen ? ' (selected)' : '');
+  return `<button data-do="preview:${i}" aria-label="${esc(label)}" title="${esc(label)}"
+    ${active ? 'aria-current="true"' : ''}>
+    ${key(i + 1)}<span class="choice-label">${esc(o.label)}</span>
+    ${reveal && o.recommended ? icon('star') : ''}
+    ${gallery ? icon('expand') : chosen ? '<span class="good">' + icon('check') + '</span>' : ''}
+  </button>`;
+}
 function renderOptions() {
-  const q = qNow(),
-    a = answer();
+  const q = qNow();
   if (version === 'before') {
     $('options').replaceChildren();
     return;
@@ -294,18 +333,15 @@ function renderOptions() {
   const o = option(),
     rec = q.options.find((opt) => opt.recommended);
   const compared = q.options.length > 1;
-  const focus = version !== 'current' || layoutMode() === 'focus';
-  const choicebar = compared
-    ? `<div class="row choicebar">${focus ? ib('previewPrev', 'Preview previous option', 'left', '[') : ''}${q.options
-        .map(
-          (opt, i) =>
-            `<button data-do="pick:${i}" class="${index === i ? 'active' : ''}" aria-pressed="${a.pick === opt.id}" title="Choose ${esc(opt.label)}">
-      ${key(i + 1)}<span class="clip choice-label">${esc(opt.label)}</span>${reveal && opt.recommended ? icon('star') : ''}${a.pick === opt.id ? icon('check') : ''}
-    </button>`
-        )
-        .join('')}${focus ? ib('previewNext', 'Preview next option', 'right', ']') : ''}</div>`
+  const focus = compared && layoutMode() === 'focus';
+  const choicebar = focus
+    ? `<div class="row preview-controls"><div class="row choicebar" role="group" aria-label="Preview alternatives">
+        ${ib('previewPrev', 'Preview previous option', 'left', '[')}
+        ${q.options.map((opt, i) => previewButton(opt, i, false)).join('')}
+        ${ib('previewNext', 'Preview next option', 'right', ']')}
+      </div>${selectButton(index)}</div>`
     : '';
-  let detail = compared ? '<b>' + esc(o.label) + '</b>' + (o.cost ? ' · ' + esc(o.cost) : '') : '';
+  let detail = focus ? '<b>' + esc(o.label) + '</b>' + (o.cost ? ' · ' + esc(o.cost) : '') : '';
   if (reveal && rec)
     detail += `<div><strong>Recommended · ${esc(rec.label)}</strong> ${esc(rec.rationale || rec.cost)}</div>`;
   $('options').innerHTML = pin
@@ -328,8 +364,8 @@ function renderActions() {
   const multi = q.options.length > 1;
   if (version === 'before') {
     $('actions').innerHTML =
-      btn('after', 'Return to updated design', 'right', '', 'primary') +
-      '<span class="grow"></span><small>Viewing the previous round</small>' +
+      btn('after', 'View updated design', 'right', '', 'primary') +
+      '<span class="grow"></span><small>Original · Read only</small>' +
       counter +
       btn('prev', 'Back', 'left', '', 'outline icon', route.back ? '' : 'disabled') +
       btn('next', route.next ? 'Next' : 'Summary', 'right', '', 'outline');
@@ -339,7 +375,7 @@ function renderActions() {
   const approved = a.decision.startsWith('approve');
   const revising = ['rejected', 'revise'].includes(a.decision);
   $('actions').innerHTML = `
-    ${!multi || (a.pick && changes(a)) ? btn('approve', approved ? (changes(a) ? 'With changes' : 'Approved') : changes(a) ? 'Approve changes' : 'Approve', 'check', 'A', approved ? 'on good' : 'outline') : ''}
+    ${!multi || (a.pick && changes(a)) ? btn('approve', approved ? 'Undo approval' : changes(a) ? 'Approve changes' : 'Approve', 'check', multi ? '' : 'A', approved ? 'on good' : 'outline') : ''}
     ${btn('revise', revising ? 'Undo ' + (multi ? 'rejection' : 'revision') : multi ? 'Reject all' : 'Request changes', multi ? 'close' : 'edit', 'X', revising ? 'on warn' : '')}
     ${divider}${btn('pin', pin ? 'Cancel pin' : 'Pin', 'pin', 'P', pin ? 'on' : '')}
     ${btn('notes', 'Feedback' + (count ? ' · ' + count : q.previousFeedback.length ? ' · Previous' : ''), 'note', 'C', notesOpen ? 'on' : '', 'aria-controls="notes" aria-expanded="' + notesOpen + '"')}
@@ -365,6 +401,14 @@ function placeCursor() {
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 }
+function measureAll(batch) {
+  // Align the designs even when a trade-off wraps onto a second line.
+  if (batch[0]?.controls) {
+    const height = Math.max(...batch.map((v) => v.controls.firstElementChild.offsetHeight));
+    for (const v of batch) v.controls.style.minHeight = height + 'px';
+  }
+  batch.forEach(measure);
+}
 function measure(view) {
   const { box, frame, image, data, pos } = view;
   const pad = parseFloat(getComputedStyle(box).paddingLeft) * 2;
@@ -372,7 +416,10 @@ function measure(view) {
   const h = data.height || image.naturalHeight / data.scale;
   if (!w || !h) return;
   const fitW = Math.max(1, box.clientWidth - pad) / w;
-  const fitH = Math.max(1, box.clientHeight - pad) / h;
+  // Centre each caption with its image. The fitted viewport can be shorter than the
+  // tile, so calculate the space available from the tile even as the window grows.
+  const available = view.tile.clientHeight - (box.previousElementSibling?.offsetHeight || 0);
+  const fitH = Math.max(1, available - pad) / h;
   const scale = pos.zoom === 'fit' ? Math.min(fitW, fitH, 1) : pos.zoom === 'width' ? fitW : pos.zoom;
   view.scale = scale;
   frame.style.width = Math.floor(w * scale) + 'px';
@@ -410,7 +457,7 @@ function zoom(value) {
     value = Math.max(0.05, Math.min(8, (v.scale || 1) * (value === 'in' ? 1.25 : 0.8)));
   v.pos.zoom = value;
   if (value === 'fit' || value === 'width') Object.assign(v.pos, { x: 0.5, y: 0 });
-  views.forEach(measure);
+  measureAll(views);
   updateZoomLabel();
   placeCursor();
 }
@@ -447,14 +494,17 @@ function renderCanvas() {
   const cols = layout === 'grid' ? Math.min(items.length, $('main').clientWidth < 700 ? 1 : 2) : items.length;
   const sheet = document.createElement('div');
   sheet.className = 'sheet pending';
-  sheet.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0,1fr))';
-  sheet.style.gridTemplateRows = 'repeat(' + Math.ceil(items.length / cols) + ', minmax(0,1fr))';
+  const gallery = layout !== 'focus';
+  sheet.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(' + (gallery ? '235px' : '0') + ',1fr))';
+  const rows = Math.ceil(items.length / cols);
+  sheet.style.gridTemplateRows = 'repeat(' + rows + ', minmax(' + (gallery ? '240px' : '0') + ',1fr))';
   canvas.classList.toggle('pinning', !!pin);
   views = [];
   for (const [i, before] of items) {
     const o = opts[i],
       data = before ? o.previous : o;
-    const title = before ? 'Before' : version === 'both' ? 'After' : o.label;
+    const updated = opts.length > 1 ? 'Updated · ' + o.label : 'Updated';
+    const title = before ? 'Original' : version === 'both' ? updated : o.label;
     const tile = document.createElement('div');
     tile.className = 'tile' + (answer().pick === o.id && !before && opts.length > 1 ? ' chosen' : '');
     const pins = points
@@ -469,8 +519,15 @@ function renderCanvas() {
     const draft = review.draft;
     const editingPin = !before && draft?.scope === 'point' && draft.optionId === o.id &&
       !points.some((f) => f.id === draft.id);
-    const caption = items.length > 1 || before;
-    tile.innerHTML = `${caption ? '<div class="row caption">' + (version === 'current' ? key(i + 1) : '') + '<span class="clip">' + esc(title) + '</span></div>' : ''}
+    const caption = version !== 'current'
+      ? '<div class="row caption"><span class="clip">' + esc(title) + '</span></div>'
+      : gallery
+        ? `<div class="alternative"><div class="alternative-body">
+            <div class="row">${previewButton(o, i, true)}${selectButton(i)}</div>
+            ${o.cost ? '<p>' + esc(o.cost) + '</p>' : ''}
+          </div></div>`
+        : '';
+    tile.innerHTML = `${caption}
       <div class="viewport" tabindex="0" role="region" aria-label="${esc(title)}">
         <div class="frame"><img alt="${esc(o.label + (before ? ' (previous)' : ''))}" draggable="false">${pins}
           ${editingPin ? `<span class="cursor" style="left:${draft.x * 100}%;top:${draft.y * 100}%">${icon('target')}</span>` : ''}
@@ -478,11 +535,14 @@ function renderCanvas() {
         </div>
       </div>`;
     sheet.append(tile);
+    const controls = tile.querySelector('.alternative');
+    if (controls) controls.inert = !!pin;
     const box = tile.querySelector('.viewport'),
       frame = tile.querySelector('.frame'),
       image = tile.querySelector('img');
-    const v = { i, before, tile, box, frame, image, data, pos: positionFor(i, before) };
+    const v = { i, before, tile, controls, box, frame, image, data, pos: positionFor(i, before) };
     views.push(v);
+    controls?.addEventListener('focusin', () => activate(v));
     box.addEventListener('scroll', () => track(v));
     box.addEventListener('focusin', () => activate(v));
     box.addEventListener('pointerdown', () => activate(v));
@@ -493,12 +553,8 @@ function renderCanvas() {
         index = i;
         pin = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
         placePin();
-      } else if (items.length > 1 && version === 'current') {
-        settings.layout = 'focus';
-        prefs();
-        index = i;
-        draw();
-      } else zoom(v.pos.zoom === 'fit' ? 1 : 'fit');
+      } else if (items.length > 1 && version === 'current') preview(i);
+      else zoom(v.pos.zoom === 'fit' ? 1 : 'fit');
     });
   }
   pane = Math.max(
@@ -533,6 +589,8 @@ async function presentGrid(sheet, batch) {
   canvas.append(sheet);
   if (batch.every((v, i) => images?.[i]?.getAttribute('src') === v.data.imageUrl)) {
     // Redrawing feedback or choosing a comparison can reuse the images synchronously.
+    sheet.scrollTop = previous.scrollTop;
+    sheet.scrollLeft = previous.scrollLeft;
     batch.forEach((v, i) => {
       v.image.replaceWith(images[i]);
       v.image = images[i];
@@ -540,7 +598,7 @@ async function presentGrid(sheet, batch) {
   } else {
     canvas.inert = true;
     canvas.setAttribute('aria-busy', 'true');
-    batch.forEach(measure);
+    measureAll(batch);
     await Promise.all(batch.map(decodeImage));
     if (views !== batch) return; // Navigated again or opened the summary.
   }
@@ -549,7 +607,7 @@ async function presentGrid(sheet, batch) {
   sheet.classList.remove('pending');
   canvas.inert = false;
   canvas.removeAttribute('aria-busy');
-  batch.forEach(measure);
+  measureAll(batch);
   placeCursor();
   if (activePin) revealActivePin();
   if (batch[pane].restoreFocus && document.activeElement === $('main')) restore('@canvas');
@@ -560,20 +618,26 @@ async function presentGrid(sheet, batch) {
     persist();
   }
 }
-new ResizeObserver(() => {
-  if (!deck || done || summary || busy) return;
-  if (
+function layoutChanged() {
+  return (
     $('canvas').dataset.mode !== layoutMode() ||
     ($('canvas').dataset.mode === 'grid' &&
       $('main').clientWidth < 700 !== ($('canvas').dataset.narrow === 'yes'))
-  ) {
-    renderHeading();
-    renderOptions();
-    renderCanvas();
-  } else {
-    views.forEach(measure);
-    if (activePin) revealActivePin();
+  );
+}
+new ResizeObserver(() => {
+  if (!deck || done || summary || busy) return;
+  if (layoutChanged()) {
+    // The new controls can change the canvas height. Rebuild outside the resize callback.
+    requestAnimationFrame(() => {
+      if (done || summary || busy || !layoutChanged()) return;
+      renderHeading();
+      renderOptions();
+      renderCanvas();
+    });
   }
+  measureAll(views);
+  if (activePin) revealActivePin();
 }).observe($('canvas'));
 
 function remember() {
@@ -625,6 +689,7 @@ function go(id) {
   review.currentId = id;
   activePin = null;
   version = 'current';
+  layoutOverride = null;
   positions.clear();
   pin = null;
   reveal = mobileRail = summary = false;
@@ -641,21 +706,22 @@ function cycle(ids, delta = 1) {
   go(ids[i < 0 ? (delta > 0 ? 0 : ids.length - 1) : (i + delta + ids.length) % ids.length]);
 }
 function preview(i) {
-  if (pin || !qNow().options[i]) return;
+  if (pin || qNow().options.length === 1 || !qNow().options[i]) return;
   index = i;
-  if (!option().previous) version = 'current';
+  if (version === 'before' || !option().previous) version = 'current';
+  layoutOverride = 'focus';
   draw();
   $('announce').textContent = 'Previewing ' + option().label;
 }
-function pick(i) {
-  if (!qNow().options[i] || qNow().options.length === 1 || pin) return;
+function toggleSelection(i) {
+  if (!qNow().options[i] || qNow().options.length === 1 || pin || version === 'before') return;
   const a = answer();
-  if (version === 'before') version = 'current';
-  a.pick = qNow().options[i].id;
-  a.decision = changes(a) ? 'pending' : 'approved';
-  preview(i);
+  index = i;
+  a.pick = a.pick === option().id ? null : option().id;
+  a.decision = a.pick && !changes(a) ? 'approved' : 'pending';
+  draw();
   persist();
-  $('announce').textContent = 'Picked ' + option().label;
+  $('announce').textContent = a.pick ? 'Selected ' + option().label : 'Selection cleared';
 }
 function approve() {
   if (version === 'before') {
@@ -670,7 +736,7 @@ function approve() {
     : changes(a)
       ? 'approve-with-changes'
       : 'approved';
-  if (a.decision === 'pending') a.pick = null;
+  if (a.decision === 'pending' && qNow().options.length === 1) a.pick = null;
   draw();
   persist();
 }
@@ -817,15 +883,16 @@ function renderComposer(f, q, a) {
       <select name="scope" id="scope" aria-label="Applies to">${choices}</select>${icon('down')}</div>`}
     <textarea id="message" name="message" rows="4" maxlength="20000" aria-label="Feedback text"></textarea>
     ${f.revision ? '' : `<label class="request-toggle" for="request">
-      <input type="checkbox" id="request" name="request" ${f.kind === 'request' ? 'checked' : ''}>
-      Request a change</label>`}
+      <input type="checkbox" id="request" name="request" aria-describedby="feedback-hint" ${f.kind === 'request' ? 'checked' : ''}>
+      Request a change <small>(optional)</small></label>
+      <small id="feedback-hint">Your agent acts on every note, even if you approve.</small>`}
     <div class="row save-note">${btn('discard', 'Cancel')}<span class="grow"></span>
     ${btn('store', 'Save', '', sendKey, 'primary', 'id="store"')}</div>`;
   $('message').value = f.text;
   $('store').disabled = !f.text.trim();
   function updateKind() {
     const request = f.kind === 'request';
-    $('message').placeholder = request ? 'What should change?' : 'Write a note…';
+    $('message').placeholder = request ? 'What should change?' : 'What should we address?';
     const label = request ? 'Save request' : 'Save note';
     $('store').querySelector('span').textContent = label;
     $('store').setAttribute('aria-label', label);
@@ -1026,7 +1093,7 @@ function renderSummary() {
   const lines = items
     .map((a, i) => {
       const q = graph.byId.get(a.id);
-      const [status, color, symbol] = stateOf(a);
+      const [status, color, symbol] = stateOf(a, false);
       const picked = q.options.find((o) => o.id === a.pick);
       return `<div class="entry"><button class="line" data-do="go:${i}">${thumb(q, a)}
       <span class="grow">${q.section ? '<small>' + esc(q.section) + ' / </small>' : ''}${esc(q.title)}
@@ -1060,12 +1127,12 @@ function renderSummary() {
       ${pending.length ? '<p class="warn">Resolve flags, revision requests and outstanding choices before approval. Check ' + esc(pending.map((a) => graph.byId.get(a.id).title).join(', ')) + '.</p>' : ''}
       ${unseen.length ? '<p class="warn">Unseen · ' + esc(unseen.map((a) => graph.byId.get(a.id).title).join(', ')) + '</p>' : ''}
       <div class="outcomes">
-        ${choice(approval, requests ? 'Approve with changes · apply the requests and proceed' : 'Approve all screens and proceed', pending.length)}
+        ${choice(approval, requests ? 'Approve designs with requested changes' : 'Approve these designs', pending.length)}
         ${unseen.length && !pending.length ? '<label><input type="checkbox" id="ack">Include unseen screens in my approval</label>' : ''}
         ${choice('revise', 'Revise and show me again')}
-        ${choice('feedback', 'Send feedback only · keep approval open')}
+        ${choice('feedback', 'Send feedback and keep approval open')}
       </div>
-      <div class="row wrap"><span class="muted grow">Only change requests instruct the agent to edit.</span>
+      <div class="row wrap"><span class="muted grow">Your agent acts on every note and pin, even if you approve. New choices and flows come back for review.</span>
         ${btn('submit', 'Send review', 'check', sendKey, 'primary', 'id="send" disabled')}</div>
     </div></div>`;
   function update() {
@@ -1092,9 +1159,9 @@ const shortcuts = [
   [
     'Decide',
     [
-      ['1–9', 'Pick an alternative'],
-      ['[  ]', 'Preview alternatives'],
-      ['A', 'Approve / undo approval'],
+      ['1–9', 'Preview an alternative'],
+      ['[  ]', 'Preview previous / next alternative'],
+      ['A', 'Select / deselect alternative or toggle screen approval'],
       ['X', 'Request revision or reject all / undo'],
       ['M', 'Reveal or hide recommendation'],
     ],
@@ -1104,7 +1171,7 @@ const shortcuts = [
     [
       ['Space', 'Distraction-free view'],
       ['V', 'Cycle layouts'],
-      ['D', 'After / before / both'],
+      ['D', 'Cycle Updated, Original and Compare'],
       ['Y', 'Synchronize scrolling and zoom'],
       ['+  −', 'Zoom design'],
       ['0 / F / Z', 'Fit / fit width / actual size'],
@@ -1197,6 +1264,7 @@ function jump() {
 }
 function setLayout(mode) {
   settings.layout = mode;
+  layoutOverride = null;
   version = 'current';
   prefs();
   draw();
@@ -1293,8 +1361,17 @@ function doAction(action) {
     case 'previewPrev':
       preview((index + q.options.length - 1) % q.options.length);
       break;
-    case 'pick':
-      pick(i);
+    case 'preview':
+      preview(i);
+      break;
+    case 'select':
+      toggleSelection(i);
+      break;
+    case 'showAll':
+      version = 'current';
+      layoutOverride = null;
+      if (layoutMode() === 'focus') layoutOverride = $('main').clientWidth < 760 ? 'grid' : 'split';
+      draw('main');
       break;
     case 'approve':
       approve();
@@ -1333,9 +1410,10 @@ function doAction(action) {
       version = 'current';
       draw();
       break;
+    case 'version':
     case 'versions':
       if (option().previous) {
-        version = { current: 'before', before: 'both', both: 'current' }[version];
+        version = arg || { current: 'before', before: 'both', both: 'current' }[version];
         draw();
       }
       break;
@@ -1499,6 +1577,9 @@ document.addEventListener('keydown', (e) => {
     else if (version !== 'current') {
       version = 'current';
       draw();
+    } else if (layoutOverride) {
+      layoutOverride = null;
+      draw('main');
     }
     return;
   }
@@ -1536,7 +1617,7 @@ document.addEventListener('keydown', (e) => {
         j: 'flagged',
         ',': 'earlier',
         '.': 'changed',
-        a: 'approve',
+        a: qNow().options.length > 1 ? 'select:' + index : 'approve',
         x: 'revise',
         m: 'recommend',
         ' ': 'clean',
@@ -1562,7 +1643,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (!summary && /^[1-9]$/.test(k)) {
     e.preventDefault();
-    return pick(Number(k) - 1);
+    return preview(Number(k) - 1);
   }
   if (action) {
     e.preventDefault();

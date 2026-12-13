@@ -65,6 +65,7 @@ export function freshAnswer(q, old = {}) {
   };
 }
 
+// Explicit requests affect the approval label. All submitted feedback still requires action.
 export function changes(a) {
   return !!a.note.trim() || a.feedback.some((f) => f.kind === 'request');
 }

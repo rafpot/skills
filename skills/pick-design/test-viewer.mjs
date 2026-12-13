@@ -1,7 +1,112 @@
 // Optional interaction tests. Keep the viewer and the default CI suite dependency-free.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
 import path from 'node:path';
+
+async function testSelection(browser, startServer, example) {
+  // Exercise three alternatives that all revise the same original, plus a single screen.
+  const deck = JSON.parse(fs.readFileSync(path.join(example, 'flow.json'), 'utf8'));
+  const question = deck.questions[2];
+  question.options.push({ id: 'C', label: 'Sidebar', image: 'shots/q1-c.png' });
+  for (const o of question.options) o.previous = { image: 'shots/q1-a.png' };
+  deck.questions = [question, deck.questions[3]];
+  const file = path.join(example, 'selection.json');
+  fs.writeFileSync(file, JSON.stringify(deck));
+  fs.writeFileSync(path.join(example, 'layout.json'), JSON.stringify({ layout: 'auto', sidebar: true, sync: true }));
+  const session = await startServer(file, ['--fresh']);
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  const press = (key) => page.keyboard.press(key);
+  const click = (action) => page.locator('[data-do="' + action + '"]:visible').click();
+  const step = page.locator('.step').first();
+  const images = async (...labels) => {
+    await page.waitForSelector('#canvas:not([aria-busy]) .frame img');
+    assert.deepEqual(await page.locator('.frame img').evaluateAll((imgs) => imgs.map((i) => i.alt)), labels);
+  };
+  async function saved(pick, decision) {
+    await page.waitForFunction(() => document.getElementById('save').textContent === 'Saved');
+    const a = JSON.parse(fs.readFileSync(path.join(example, 'selection.answers.json'), 'utf8')).answers[0];
+    assert.deepEqual([a.pick, a.decision], [pick, decision]);
+    return a;
+  }
+  try {
+    await page.goto(session.url);
+    const all = ['Expanded cards', 'Edit drawer', 'Sidebar'];
+    await images(...all);
+    assert.match(await page.locator('#heading').innerText(), /3 alternatives/);
+    await click('select:0');
+    await saved('A', 'approved');
+    await page.reload();
+    await images(...all);
+    assert.match(await step.textContent(), /Selected · Expanded cards/);
+    await click('preview:1');
+    await images('Edit drawer');
+    await click('preview:2');
+    await images('Sidebar');
+    await click('version:before');
+    await images('Sidebar (previous)');
+    assert.equal(await page.locator('[data-do^="select:"]').count(), 0);
+    await click('version:both');
+    await images('Sidebar (previous)', 'Sidebar');
+    assert.deepEqual(await page.locator('.caption').allTextContents(), ['Original', 'Updated · Sidebar']);
+    await click('version:current');
+    await images('Sidebar');
+    await saved('A', 'approved');
+    await press('1');
+    await click('select:0');
+    await saved(null, 'pending');
+    await page.reload();
+    await images(...all);
+    assert.match(await step.textContent(), /No selection/);
+    await press('r');
+    assert.ok(await page.locator('input[name=outcome]').first().isDisabled());
+    await press('Escape');
+    await page.locator('.frame img').nth(1).click();
+    await images('Edit drawer');
+    await saved(null, 'pending');
+    await press('a');
+    await saved('B', 'approved');
+    await press('3');
+    await images('Sidebar');
+    assert.match(await step.textContent(), /Selected · Edit drawer/);
+    await press('a');
+    await saved('C', 'approved');
+    await press('a');
+    await saved(null, 'pending');
+    await click('showAll');
+    await images(...all);
+    await click('select:1');
+    await press('n');
+    await page.locator('#message').fill('Keep the icon');
+    await page.locator('#request').check();
+    await press('Control+Enter');
+    await click('approve');
+    await saved('B', 'approve-with-changes');
+    await click('select:1');
+    assert.equal((await saved(null, 'pending')).feedback[0].text, 'Keep the icon');
+    await press('ArrowRight');
+    await images('Contact form');
+    await click('approve');
+    await click('approve');
+    assert.match(await page.locator('.step').last().innerText(), /Viewed/);
+    await press('ArrowLeft');
+    await images(...all);
+    await page.setViewportSize({ width: 390, height: 740 });
+    await page.waitForSelector('#canvas[data-mode=focus] .frame');
+    await press('2');
+    await images('Edit drawer');
+    await click('select:1');
+    await saved('B', 'pending');
+    assert.equal(await page.locator('#main').evaluate((el) => el.scrollWidth > el.clientWidth), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    session.child.kill();
+  }
+}
 
 async function testNavigation(browser, startServer, example) {
   const session = await startServer(path.join(example, 'legacy.json'), ['--fresh']);
@@ -117,6 +222,10 @@ async function testFeedback(browser, startServer, example) {
     await page.locator('[data-do=notes]').click();
     assert.ok(await message.evaluate((el) => el === document.activeElement));
     assert.equal(await request.isChecked(), false);
+    const hint = panel.locator('#feedback-hint');
+    await hint.waitFor({ state: 'visible' });
+    await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    assert.match(await hint.textContent(), /acts on every note, even if you approve/);
     await message.fill('A general note');
     await press('Control+Enter');
     await press('p', 'd', 'd', 'Enter');
@@ -162,6 +271,7 @@ async function testFeedback(browser, startServer, example) {
     await request.check();
     await press('Control+Enter', 'Escape', 'r');
     assert.equal(await page.locator('input[value=approve-with-changes]').count(), 1);
+    assert.match(await page.locator('#summary').innerText(), /acts on every note and pin/);
     await page.locator('.report-header button').filter({ hasText: 'Unseen' }).click();
     assert.equal(await page.locator('h1').innerText(), 'Address on hover');
     await page.locator('.count').click();
@@ -194,6 +304,23 @@ async function testFeedback(browser, startServer, example) {
     await page.waitForSelector('.pin');
     await press('c');
     assert.deepEqual(await panel.locator('.note p').allTextContents(), ['Keep this']);
+    await press('Escape', 'a', 'n');
+    await message.fill('I need to see how this is edited');
+    await press('Control+Enter', 'ArrowRight', 'ArrowRight', '2', 'a', 'r');
+    const summary = page.locator('#summary');
+    assert.match(await summary.innerText(), /I need to see how this is edited/);
+    assert.match(await summary.innerText(), /acts on every note and pin/);
+    await summary.locator('input[value=approved]').check();
+    await summary.locator('#ack').check();
+    await summary.locator('#send').click();
+    await page.waitForSelector('text=Review sent');
+    const submitted = JSON.parse((await session.exitPromise).stdout);
+    assert.equal(submitted.review.outcome, 'approved');
+    assert.equal(submitted.answers[0].decision, 'approved');
+    assert.deepEqual(submitted.answers[0].feedback.map((f) => [f.kind, f.scope, f.text]), [
+      ['comment', 'point', 'Keep this'],
+      ['comment', 'screen', 'I need to see how this is edited'],
+    ]);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -210,6 +337,8 @@ export async function testViewer(startServer, example) {
       console.log('Navigation and image continuity passed in ' + engine);
       await testFeedback(browser, startServer, example);
       console.log('Feedback, pin navigation and panel motion passed in ' + engine);
+      await testSelection(browser, startServer, example);
+      console.log('Previews, version controls and reversible selections passed in ' + engine);
       for (const name of ['flow', 'deck']) {
         const session = await startServer(path.join(example, name + '.json'), ['--fresh']);
         try {
@@ -259,7 +388,7 @@ export async function testViewer(startServer, example) {
             assert.match(await page.locator('#options').innerText(), /Recommended/);
             await press('m', ']');
             assert.equal(await page.locator('.choicebar [aria-pressed=true]').count(), 0);
-            await press('2', 'l', 'r');
+            await press('2', 'a', 'l', 'r');
             assert.ok(await page.locator('input[name=outcome]').first().isDisabled());
             await press('Escape', 'l', 'p', 'd', 'w', 'Enter');
             await type('Check spacing');
@@ -290,9 +419,9 @@ export async function testViewer(startServer, example) {
             await press('Tab', 'Space');
             assert.ok(await page.locator('#send').isEnabled());
           } else {
-            await press('2', 'ArrowRight', 'x');
+            await press('2', 'a', 'ArrowRight', 'x');
             await type('Neither');
-            await press('Escape', 'ArrowRight', '4', 'v', 't', 'l', 'r');
+            await press('Escape', 'ArrowRight', '4', 'a', 'v', 't', 'l', 'r');
             assert.equal(await page.locator('.entry').count(), 4);
             await tabTo('input[value=revise]');
             await press('Space');

@@ -146,19 +146,19 @@ The design worker follows `design-in-paper` in its **worker** role. Give it:
 - the ticket identifier or path, the spec, and any decisions from this thread;
 - the Paper link, and its page name (`<ticket id> · <short title>`);
 - all screens and states in viewing order, section headings for related scenarios and where genuine alternatives belong. Use one frame for a single design and 2–4 for each comparison. Mix both in the same flow as needed.
-- for revisions, the earlier deck, PNGs, choices, flags and scoped feedback. Keep stable IDs, include previous images and notes, and keep the full flow available.
+- for revisions, the earlier deck, PNGs, choices, flags and all scoped feedback, including comments on approved screens, pins, flow feedback and legacy notes. Keep stable IDs, include previous images and notes, and keep the full flow available.
 - what's already approved and where (artboards to duplicate);
-- the rule: never ask the user, never run `review.mjs`; return `{ pageName, pageUrl, deckPath, artboards }` or a blocker.
+- instructions to return `{ pageName, pageUrl, deckPath, artboards }` with the resolution of each feedback item and any blockers. Never ask the user or run `review.mjs` as the worker.
 
 There is no worktree, commit, `code-review` or `outside-review` for a design ticket.
 
 ### 5. Integrate completions, handle steers, advance the frontier
 
-**A design worker** completes with a deck or a blocker. Resolve blockers such as a missing link with the user and re-dispatch. For a deck, follow design-in-paper's parent steps 5 and 6. Tell the user which page to open, then call the Skill tool for `rafpot-skills:pick-design` (or `pick-design`). Use the submitted `review.outcome` to gate completion.
+**A design worker** returns a review deck, verified edits or a blocker. Resolve blockers such as a missing link with the user and re-dispatch. Follow design-in-paper's parent steps 5 and 6. For each review, tell the user which page to open, then call the Skill tool for `rafpot-skills:pick-design` (or `pick-design`). Check both the submitted `review.outcome` and the resolution of every feedback item before closing the ticket.
 
-- `approved` clears the design. For `approve-with-changes`, first have the worker apply and verify the explicit requests, then proceed without another review.
-- `revise` needs a new worker round and review of the revised flow. `feedback` keeps the decision open. Preserve picks, flags, pins and transition or flow context. Comments alone never authorize edits. Keep dependent work blocked and continue independent tickets.
-- Only after approval and any required edits, record the final artboards and page link on the ticket, mark it complete and advance as in point 4 below.
+- Resolve every submitted comment, note and pin, including legacy feedback and items on approved screens. Answer questions and have the worker address concerns and draw requested interactions, alternatives or flows. The checkbox is optional. Design feedback alone does not authorize production work.
+- Preserve settled choices. Show all new decisions and unseen interactions or flows in Pick Design for every outcome. For `approved` and `approve-with-changes`, only straightforward verified edits with no new decision or unseen flow can skip repeat review. `revise` requires review of the revised flow. `feedback` keeps approval open.
+- Keep dependent work blocked while feedback or design decisions remain open. Continue independent tickets. After approval and verification that every item is resolved, record the final artboards and page link on the ticket, mark it complete and advance as in point 4 below.
 
 As each **code builder** completes:
 

@@ -272,10 +272,22 @@ async function runTests() {
       const approval = { answers: [screen], review: { currentId: 'a', feedback: [], outcome: 'approved' } };
       assert.equal((await send(single, 'submit', approval)).status, 400);
       screen.seen = true;
+      // An approval can still have work to do. Preserve unchecked feedback verbatim.
+      screen.decision = 'approved';
+      const comment = { id: 'edit', kind: 'comment', scope: 'screen', text: 'I need to see how this is edited' };
+      const pin = {
+        id: 'spot', kind: 'comment', scope: 'point', optionId: 'A', x: 0.2, y: 0.7,
+        text: 'This label is hard to read.',
+      };
+      screen.feedback.push(comment, pin);
+      approval.review.feedback.push({ id: 'cancel', kind: 'comment', scope: 'flow', text: 'Where does Cancel go?' });
       assert.equal((await send(single, 'submit', approval)).status, 200);
       const final = JSON.parse((await single.exitPromise).stdout);
+      assert.equal(final.review.outcome, 'approved');
+      assert.deepEqual(final.review.feedback, approval.review.feedback);
       assert.equal(final.answers[0].decision, 'approved');
       assert.equal(final.answers[0].pick, null);
+      assert.deepEqual(final.answers[0].feedback, [comment, { ...pin, artboardId: 'top' }]);
     } finally {
       single.child.kill();
     }
@@ -335,7 +347,7 @@ async function runTests() {
         y: 0.3,
         text: 'More space',
       };
-      const transition = { id: 't', kind: 'comment', scope: 'transition', to: 'hover', text: 'Good hint' };
+      const transition = { id: 't', kind: 'comment', scope: 'transition', to: 'hover', text: 'Show the keyboard equivalent.' };
       const draft = {
         id: 'u',
         scope: 'option',
@@ -346,11 +358,12 @@ async function runTests() {
       };
       const review = {
         currentId: 'navigation',
-        feedback: [{ id: 'm', scope: 'flow', kind: 'comment', text: 'Good' }],
+        feedback: [{ id: 'm', scope: 'flow', kind: 'comment', text: 'Show how to undo a change.' }],
         draft,
       };
       const snapshot = { answers, review };
       pages.feedback.push(pin, transition);
+      hover.note = 'Keep the address visible.';
       pages.seen = true;
       navigation.flagged = true;
       const layout = { sidebar: false, layout: 'split', sync: true };
@@ -400,6 +413,9 @@ async function runTests() {
       assert.deepEqual(sent, JSON.parse(fs.readFileSync(path.join(tmpExample, 'flow.answers.json'))));
       assert.equal(sent.review.outcome, 'approve-with-changes');
       assert.equal(sent.answers[0].decision, 'approve-with-changes');
+      assert.deepEqual(sent.answers[0].feedback[1], transition);
+      assert.deepEqual(sent.review.feedback, review.feedback);
+      assert.equal(sent.answers[1].note, hover.note);
       assert.equal(sent.answers[1].seen, false);
       assert.equal(sent.answers[2].pick, 'B');
     } finally {

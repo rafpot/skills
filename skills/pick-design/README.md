@@ -13,7 +13,7 @@ node review.mjs example/flow.json
 node review.mjs example/deck.json
 ```
 
-The first demo starts on the updated business form. Press **D** to see the previous version, then **D** again to compare both. Use **G** to jump to Organize pages and **→** to step through all five screens. The second demo uses the original comparison format. Both use a fictional bakery.
+The first demo starts on the updated business form. Click **Compare** to see it beside the original. Use **G** to jump to Organize pages and **→** to step through all five screens. The second demo uses the original comparison format. Both use a fictional bakery.
 
 The viewer serves only the review on a token-protected localhost URL. It saves progress to `<deck>.answers.json`, including flags, feedback drafts and the current screen. Reopen using the same command to resume. After sending, the command prints the submitted JSON and exits. Layout, sidebar visibility and synchronization preferences are local to this device.
 
@@ -30,31 +30,38 @@ Use **Tab** and **Shift Tab** to focus controls and **Enter** or **Space** to ac
 
 **Next** moves down one sidebar row and **Back** moves up one. Section headings group related screens. Click the counter to jump to a screen. The last screen leads to the summary, where **Unseen** and **Needs attention** jump to the first screen in each group. Older decks keep their original sidebar order and saved feedback automatically.
 
+**Alternatives.** The heading shows how many designs you can choose from. Automatic layout puts them side by side when space allows. Click an image or its name to preview it, then **Show all** to return. Previewing leaves your choice and saved layout alone. **Select** saves your choice by name in the sidebar. **Deselect** clears it and keeps your feedback. On a single design, use **Approve** or **Undo approval**.
+
+**Versions.** On a revised design, **Original** shows the previous round for reference. **Updated** shows the new work. **Compare** puts the original beside the alternative you're viewing. You can switch alternatives while comparing. Only the updated design can be selected.
+
 | Keys | Action |
 |---|---|
 | ← → | Previous or next screen in sidebar order, even during zoom and comparisons |
 | T / G | Toggle thumbnails or jump by title, section or number. Use ↑ ↓ and Enter to choose a result |
 | L / J | Flag a screen or visit the next flagged screen |
-| 1–9 / [ ] | Choose an option or just preview adjacent alternatives |
+| 1–9 / [ ] | Preview an alternative by number or move between previews |
 | M | Reveal or hide the recommendation and reasoning |
-| A / X | Approve a screen or request changes. X rejects all alternatives in a comparison |
+| A | Select or deselect the active alternative. On a single design, approve or undo approval |
+| X | Request changes to one screen, or reject all alternatives in a comparison |
 | V | Cycle focus, side by side and grid. The layout menu also offers automatic sizing |
 | Space | Enter or leave distraction-free view |
 | + / − / 0 | Zoom in, zoom out or fit the design |
 | F / Z | Fit width or see the original Paper dimensions |
 | Shift + arrows / Y | Pan or toggle synchronized scrolling and zoom |
-| D / , / . | Cycle after, before and both, or jump to the previous or next revision |
+| D / , / . | Cycle Updated, Original and Compare, or jump to the previous or next revision |
 | C / N | Open feedback or start a new note. If there’s no feedback yet, both open the editor |
 | P | Start a pin. Click a spot or use W A S D, hold Shift for fine movement and press Enter |
-| Esc | Leave a view or save nonempty feedback and close the editor. Cancel discards the edit |
+| Esc | Leave a preview or version comparison, or save nonempty feedback and close the editor. Cancel discards the edit |
 | R | Open the summary and choose a review outcome |
 | ⌘ Enter or Ctrl Enter | Save a draft or send the selected outcome from the summary |
 
-Write a note for context. Check **Request a change** when you want an edit. Use the menu above the text to choose what the note applies to. Press **N** in the summary for feedback on the whole flow.
+**Every submitted note and pin gets addressed, even if you approve.** The optional **Request a change** checkbox highlights an explicit edit in the summary. You never need to retag an older comment. Use the menu above the text to choose what the note applies to. Press **N** in the summary for feedback on the whole flow.
 
 Select a saved pin to read its note. **Edit** lets you change the wording or toggle the request. Select a note’s number to find its pin on the design. The panel follows your system’s Reduce Motion setting.
 
-Viewing a step never approves it. The summary lets you approve the flow once, apply requests without another round, ask for a revised review, or send feedback only. Resolve flags and missing choices before approval. Confirm explicitly to include unseen screens.
+Viewing a step never approves it. The summary lets you approve, ask to see revisions or send feedback while keeping approval open. Resolve flags and missing choices before approval. Confirm explicitly to include unseen screens.
+
+Approval keeps your design choices settled. The agent answers questions and makes straightforward edits without another round. New choices, interactions and flows come back to Pick Design. For example, “I need to see how this is edited” on an approved screen gets you the editing flow. Design approval alone doesn't authorize production work.
 
 ## Optional Mac app (`Pick Design.app`)
 

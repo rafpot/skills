@@ -4,6 +4,11 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **pick-design** and **design-in-paper** now require action on every submitted comment, note and pin, including older feedback and comments on approved designs. The viewer, **build-tickets** and **navigator** reflect the same rule. New choices and unseen flows return for review while settled choices stay approved.
+- **pick-design** separates previewing from choosing. Click a design or press its number to preview it. Use **Select** or **Deselect** (`A`) to change the choice. The sidebar names the selected design. Wide windows show alternatives side by side automatically, and **Show all** returns from a temporary preview.
+- **pick-design** displays the number of alternatives and offers **Original**, **Updated** and **Compare** directly. Single screens have an explicit **Undo approval** action.
+- The repository's maintainer instructions now prompt agents to recommend a release when local updates are ready.
+
 ## 1.8.5 (2026-12-12)
 
 - **pick-design** removes feedback immediately when you activate **Remove** and keeps the panel open.

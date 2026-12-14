@@ -20,7 +20,7 @@
         <div>Rafpot<span>Preferences</span></div>
       </div>
       <nav aria-label="Setup steps" id="nav"></nav>
-      <select aria-label="Jump to step" id="jump"></select>
+      <button id="jump" type="button" role="combobox" aria-expanded="false" aria-haspopup="listbox"></button>
       <button id="preset" data-action="preset" title="Preview the recommended choices for all steps"></button>
     </aside>
     <div id="panel">
@@ -50,11 +50,9 @@
     </div>
     <form id="manual" hidden>
       <p>These IDs are saved as entered. T3 checks availability before running a task.</p>
-      <label>Provider<input name="provider" placeholder="codex" list="drivers" required maxlength="256"></label>
-      <datalist id="drivers"></datalist>
+      <label>Provider<input name="provider" placeholder="codex" role="combobox" aria-expanded="false" autocomplete="off" required maxlength="256"></label>
       <label>Model ID<input name="model" placeholder="model-id" required maxlength="256"></label>
-      <label>Reasoning level<input name="level" placeholder="high" list="levels" required maxlength="256"></label>
-      <datalist id="levels"></datalist>
+      <label>Reasoning level<input name="level" placeholder="high" role="combobox" aria-expanded="false" autocomplete="off" required maxlength="256"></label>
       <p role="alert" id="problem"></p>
       <div class="between"><button type="button" id="browse" class="quiet">All models</button>
         <button type="submit" class="primary">Use model</button></div>

@@ -58,8 +58,8 @@ h1 { font-size: 31px; font-weight: 680; line-height: 1.18; letter-spacing: -.045
 h2 { font-size: 15px; font-weight: 610; letter-spacing: -.016em; line-height: 1.35 }
 p { color: var(--muted); line-height: 1.5; font-size: 13px }
 svg, .gemini { width: 18px; height: 18px; flex: none }
-button, input, select { color: inherit; font: inherit; accent-color: var(--text) }
-button, select { cursor: pointer }
+button, input { color: inherit; font: inherit; accent-color: var(--text) }
+button { cursor: pointer }
 button, .field {
   display: inline-flex;
   align-items: center;
@@ -75,7 +75,7 @@ button, .field {
 }
 button:active:enabled { transform: scale(.98) }
 button:disabled { cursor: default; opacity: .46 }
-:focus-visible, label:has(select:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px }
 .fill { flex: 1 }
 .between, header, footer, .dialog-head { display: flex; gap: 10px; align-items: center; justify-content: space-between }
 .clip { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; min-width: 0 }
@@ -207,24 +207,71 @@ span.suggestion { color: var(--faint) }
   cursor: pointer;
 }
 .field:hover, .secondary:hover, #preset:hover:enabled { background: var(--rail); border-color: var(--faint) }
-.field > svg:last-child, .effort > svg { margin-left: auto; color: var(--muted); width: 17px }
+.field > svg:last-child { margin-left: auto; color: var(--muted); width: 17px }
 .field.model { flex: 1 }
 .model .clip { white-space: normal; overflow-wrap: anywhere; text-align: left; max-height: 2.6em }
 .field.model > :first-child, .choice > :first-child { height: 21px; width: 21px }
 .field.effort { flex: 0 0 33% }
-.effort select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100% }
+.effort > svg:last-child, #jump > svg { transition: transform .16s ease }
+button[aria-expanded=true] > svg:last-child { transform: rotate(180deg) }
+.field[aria-expanded=true] { border-color: var(--focus); background: var(--rail) }
+#choices {
+  position: fixed;
+  z-index: 5;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 2px 5px #0d0e1610, 0 12px 36px -8px #0d0e162e, var(--shadow);
+  transform-origin: center top;
+  animation: unfold .16s cubic-bezier(.2,.75,.3,1);
+}
+#choices.above { transform-origin: center bottom }
+@keyframes unfold { from { opacity: 0; transform: scale(.975) } }
+#choices [role=option] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 39px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 490;
+  letter-spacing: -.01em;
+  cursor: pointer;
+  user-select: none;
+  overflow-wrap: anywhere;
+}
+#choices [role=option] > svg { color: var(--muted) }
+#choices .clip { white-space: normal; overflow-wrap: anywhere }
+#choices [aria-selected=true] { font-weight: 605 }
+#choices [aria-selected=true]::after {
+  content: '';
+  margin-left: auto;
+  width: 10px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 0 1.8px 1.8px;
+  transform: translateY(-2px) rotate(-45deg);
+  flex: none;
+}
+#choices .highlight { background: var(--wash); outline: 1px solid transparent }
+#choices .hint { display: flex; gap: 3px; align-items: center; margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 480; flex: none }
+#choices .hint svg { width: 13px; height: 13px }
+#choices [aria-selected=true]:has(.hint)::after { margin-left: 0 }
+@media (pointer: coarse) { #choices [role=option] { min-height: 44px } }
+@media (forced-colors: active) { #choices .highlight { outline-color: Highlight } }
 .gemini {
   display: inline-block;
   background: conic-gradient(from 225deg, #5182ee, #5072ff, #bb6bea, #6383f9, #429ce9, #5182ee);
   clip-path: polygon(50% 0%,55% 16%,62% 28%,72% 38%,84% 45%,100% 50%,84% 55%,72% 62%,62% 72%,55% 84%,50% 100%,45% 84%,38% 72%,28% 62%,16% 55%,0% 50%,16% 45%,28% 38%,38% 28%,45% 16%);
 }
 .claude { fill: #da7953 }
-.bars { display: flex; gap: 2px; align-items: end; height: 15px }
-.bars i { background: var(--edge); width: 3px; height: 5px; border-radius: 1.5px }
-.bars i:nth-child(2) { height: 8px }
-.bars i:nth-child(3) { height: 11px }
-.bars i:nth-child(4) { height: 14px }
-.bars i:first-child, .level-2 i:nth-child(2), .level-3 i:not(:last-child), .level-4 i { background: var(--muted) }
+.bars { stroke: var(--edge); width: 19px; height: 16px }
+.bars .filled { stroke: var(--muted) }
 .position { width: 17px; font-size: 12px; color: var(--muted); font-weight: 600; text-align: center }
 .tools { display: flex; justify-content: end; width: 87px }
 .icon { width: 29px; height: 32px; color: var(--muted) }
@@ -331,7 +378,8 @@ input {
   #panel { flex: 1; min-height: 0 }
   nav, #preset small, #preset svg:last-child { display: none }
   aside { display: flex; gap: 12px; flex-shrink: 0; flex-direction: row; align-items: center; padding: 14px var(--pad); border: 0; border-bottom: 1px solid var(--line) }
-  #jump { display: block; padding: 6px 3px; background: transparent; border: 0; border-radius: 6px; font-weight: 530; min-width: 0 }
+  #jump { display: flex; gap: 4px; padding: 8px 3px; border: 0; border-radius: 6px; font-weight: 530; min-width: 0 }
+  #jump[aria-expanded=true], #jump:hover { background: var(--wash) }
   #preset { margin-top: 0; margin-left: auto; padding: 9px 12px; flex: none; border-radius: 9px }
   .identity { padding: 0 }
   .identity > div + div { display: none }
@@ -363,14 +411,14 @@ input {
   .delta { margin: 4px 6px 0 0 }
   .summary-row { grid-template-columns: minmax(90px, .7fr) minmax(0, 1fr) }
   .intro { font-size: 13px }
-  .bars { gap: 1px; transform: scale(.85) }
+  .field .bars { width: 15px }
   .quiet.suggestion, span.suggestion { font-size: 11px; gap: 3px }
   .role p { margin-top: 5px }
   input { font-size: 16px }
 }
 @media (max-width: 380px) {
   :root { --pad: 14px }
-  .bars, .identity, .suggestion svg, #preset svg { display: none }
+  .field .bars, .identity, .suggestion svg, #preset svg { display: none }
   .field.effort { flex-basis: 34% }
   .field { padding-inline: 8px; gap: 5px }
   .segments i { width: 13px }

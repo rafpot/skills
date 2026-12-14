@@ -1,4 +1,5 @@
 import { recommendations, suggestions, sameModel, sameTarget, targetProblem } from './options.mjs';
+import { openChoices } from './choices.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -114,7 +115,7 @@ async function finish(cancel) {
     $('shell').hidden = true;
     $('result').hidden = false;
     const title = cancel ? 'Setup cancelled' : result.saved.length ? 'Preferences saved' : 'Preferences confirmed';
-    const detail = cancel || !result.saved.length ? 'No settings were changed.' : 'New runs will use your choices.';
+    const detail = cancel || !result.saved.length ? 'No settings were changed.' : 'These are your defaults for new runs on this device.';
     $('result').innerHTML = `${icon(cancel ? 'close' : 'check')}<h1>${title}</h1><p>${detail} You can close this tab.</p>`;
     history.replaceState(null, '', '/');
   } catch (err) {
@@ -123,16 +124,23 @@ async function finish(cancel) {
   }
 }
 
+function effortLabel(level, levels) {
+  const index = levels?.indexOf(level) ?? -1;
+  const text = `<span class="clip">${esc(levelName(level))}</span>`;
+  if (index < 0 || levels.length > 8) return text;
+  const bars = levels.map((_, i) => {
+    const x = 1.5 + i * 16 / Math.max(levels.length - 1, 1);
+    const y = 11 - i * 9 / Math.max(levels.length - 1, 1);
+    return `<path class="${i <= index ? 'filled' : ''}" d="M${x} 14V${y}"/>`;
+  });
+  return `<svg class="bars" aria-hidden="true" viewBox="0 0 19 16" stroke-width="${levels.length > 5 ? 1.9 : 2.7}" stroke-linecap="round">${bars.join('')}</svg>` + text;
+}
+
 function effortControl(t, id, title) {
-  const levels = [...new Set([...(known(t)?.levels ?? []), t.level])];
-  const strength = Math.min(4, Math.max(1, ['low', 'medium', 'high', 'xhigh'].indexOf(t.level) + 1 || 4));
-  const bars = `<span class="bars level-${strength}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`;
-  const content = `${bars}<span class="clip">${esc(levelName(t.level))}</span>${icon('expand')}`;
+  const content = effortLabel(t.level, known(t)?.levels) + icon('expand');
   if (!known(t)) return button('custom:' + id, content, 'field effort', `aria-label="${title} reasoning, ${esc(t.level)}"`);
-  return `<label class="field effort">${content}
-    <select data-effort="${id}" aria-label="${title} reasoning">
-      ${levels.map(v => `<option value="${esc(v)}" ${t.level === v ? 'selected' : ''}>${esc(levelName(v))}</option>`).join('')}
-    </select></label>`;
+  return button('effort:' + id, content, 'field effort',
+    `role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-label="${title} reasoning, ${esc(levelName(t.level))}"`);
 }
 
 function modelRow(key, t, index, list) {
@@ -201,8 +209,9 @@ function render(animate = false) {
     button('step:' + i, icon(symbol) + text + (i === last && count ? `<span class="badge">${count}</span>`
       : group.some(changed) ? '<b class="dot" aria-label="Edited"></b>' : ''), 'nav', i === step ? 'aria-current="step"' : '')
   ).join('');
-  $('jump').value = String(step);
-  $('preset').innerHTML = icon('sparkle') + '<span>Use recommended<small>Preview all defaults</small></span>' + icon('next');
+  $('jump').innerHTML = `<span class="clip">${title}</span>` + icon('expand');
+  $('jump').setAttribute('aria-label', 'Jump to step, ' + title);
+  $('preset').innerHTML = icon('sparkle') + '<span>Use recommended<small>Preview Rafpot’s picks</small></span>' + icon('next');
   $('preset').disabled = !Object.keys(recommended).length;
   $('progress').innerHTML = `Step ${step + 1} of ${steps.length}<div class="segments">${steps.map((_, i) => `<i class="${i <= step ? 'on' : ''} ${i === step && animate ? 'current' : ''}"></i>`).join('')}</div>`;
   $('content').classList.toggle('long', roles.some(multiple));
@@ -238,7 +247,7 @@ function go(index, fromSummary = false) {
 }
 
 function focusControl(action) {
-  const control = $('shell').querySelector(`[data-action="${action}"], [data-effort="${action}"]`);
+  const control = $('shell').querySelector(`[data-action="${action}"]`);
   (control || $('title')).focus({ preventScroll: true });
   control?.scrollIntoView({ block: 'nearest' });
 }
@@ -349,13 +358,21 @@ $('picker').addEventListener('click', event => {
   if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) $('picker').close();
 });
 
-$('jump').onchange = event => go(Number(event.target.value));
-$('content').onchange = event => {
-  const id = event.target.dataset.effort;
-  if (!id) return;
-  const [key, i] = id.split(':');
-  const current = asList(draft[key])[i];
-  selectTarget(key, Number(i), { ...current, level: event.target.value }, id);
+$('jump').onclick = () => {
+  const rows = steps.map(([text, symbol], value) => ({ value, text, html: icon(symbol) + text }));
+  openChoices($('jump'), 'Setup steps', rows, step, go);
+};
+
+const fields = $('manual').elements;
+fields.provider.onclick = () => {
+  const rows = [...new Set(models.map(m => m.provider))].map(value => ({ value, text: value, html: esc(value) }));
+  openChoices(fields.provider, 'Provider', rows, fields.provider.value, value => { fields.provider.value = value; });
+};
+fields.level.onclick = () => {
+  const model = known({ provider: fields.provider.value, model: fields.model.value });
+  const levels = model?.levels || [...new Set(models.flatMap(m => m.levels))];
+  const rows = levels.map(value => ({ value, text: value, html: effortLabel(value, model?.levels) }));
+  openChoices(fields.level, 'Reasoning level', rows, fields.level.value, value => { fields.level.value = value; });
 };
 
 $('shell').onclick = event => {
@@ -381,6 +398,18 @@ $('shell').onclick = event => {
     go(last);
   }
   if (action === 'model' || action === 'custom') openPicker(key, i, action === 'custom');
+  if (action === 'effort') {
+    const current = asList(draft[key])[i];
+    const suggested = options[key]?.find(t => sameModel(t, current))?.level;
+    const levels = known(current).levels;
+    const rows = levels.map(value => ({
+      value, text: levelName(value), html: effortLabel(value, levels) + (value === suggested
+        ? '<small class="hint">' + icon('sparkle') + 'Suggested</small>' : ''),
+    }));
+    openChoices(target, roleInfo[key][0] + ' reasoning', rows, current.level, level => {
+      if (level !== current.level) selectTarget(key, i, { ...current, level }, target.dataset.action);
+    });
+  }
   if (action === 'count') put(key, i, target.dataset.action);
   if (action === 'suggest') put(key, recommended[key], isCount(key) ? `count:${key}:${recommended[key]}` : `model:${key}:0`);
   if (action === 'restore') put(key, values[key], 'edit:' + steps.findIndex(([, , group]) => group.includes(key)));
@@ -407,12 +436,9 @@ async function start() {
     .filter(([, glyph, group]) => group.length || glyph === 'summary');
   last = steps.length - 1;
   draft = { ...recommended, ...values };
-  $('drivers').innerHTML = [...new Set(models.map(m => m.provider))].map(id => `<option value="${esc(id)}"></option>`).join('');
-  $('levels').innerHTML = [...new Set(models.flatMap(m => m.levels))].map(v => `<option value="${esc(v)}"></option>`).join('');
   $('dismiss').innerHTML = icon('close');
   $('search-icon').innerHTML = icon('search');
   $('custom').innerHTML = icon('plus') + 'Custom model';
-  $('jump').innerHTML = steps.map(([title], i) => `<option value="${i}">${title}</option>`).join('');
   $('shell').hidden = false;
   $('result').hidden = true;
   watch();

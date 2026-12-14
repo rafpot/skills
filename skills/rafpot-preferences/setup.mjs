@@ -12,6 +12,7 @@ const assets = new Map([
   ['/', ['setup.html', 'text/html']],
   ['/setup.css', ['setup.css', 'text/css']],
   ['/app.mjs', ['app.mjs', 'text/javascript']],
+  ['/choices.mjs', ['choices.mjs', 'text/javascript']],
   ['/options.mjs', ['options.mjs', 'text/javascript']],
 ]);
 

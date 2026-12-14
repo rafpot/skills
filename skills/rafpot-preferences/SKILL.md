@@ -49,8 +49,8 @@ The table reflects the presets in [options.mjs](options.mjs). The editor suggest
 | `research` | several | Claude Opus 5.5 High · GPT-6.2 Sol High (`codex`, `gpt-6.2-sol`, `high`) · GPT-6.1 Terra xHigh (`codex`, `gpt-6.1-terra`, `xhigh`) · Gemini 4 Neon High |
 | `researchOrchestrate` | one | Claude Fable 5.2 High · Claude Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | `researchOrchestrateAuto` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · GPT-6.2 Astra High · Gemini 4 Neon High |
-| `maxBuilders` | one | 5 · 3 · 2 · 1 (4 can be typed) |
-| `maxSessions` | one | 3 · 2 · 1 · 5 (4 can be typed) |
+| `maxBuilders` | one | 1–5, default 5 |
+| `maxSessions` | one | 1–5, default 3 |
 
 ### Structural review order
 
@@ -58,7 +58,7 @@ The editor offers available entries in the order above as one suggested chain. I
 
 Resolve the targets at preflight. Launch **one** fresh specialist on the first target, even if the same model has another role. Only an explicit quota or rate-limit failure authorizes the next listed target, in order, once each. Record attempts, reasons and the actual reviewer. Never use this chain as a parallel panel or change the saved order. Unavailable models, cancellation, crashes and missing reports are errors, not quota. On exhaustion hold affected work, report the blocker and keep independent work moving. Ordinary review and research settings are separate.
 
-## Two ways to use this skill
+## Using preferences
 
 ### Lookup: read only
 
@@ -66,7 +66,13 @@ For another skill that needs values, and always for builders, subagents and any 
 
 1. Run `prefs.mjs get <keys>`.
 2. Return the values. Report `missing` and `invalid` keys as they are.
-3. **Never ask the user or run `edit` or `set`.** A builder or subagent with a missing value returns a blocker to its parent instead.
+3. **Never ask the user or run `edit` or `set` during Lookup.** A builder or subagent reports missing or invalid required keys to its parent.
+
+### When another skill needs settings
+
+Apply explicit choices for this run first, including models assigned in a parent brief. An explicit `rafpot-reload` replaces run overrides with saved settings. Use **Lookup** for the remaining required keys. If all are valid, continue without opening the editor. Otherwise the thread talking to the user opens **Edit in the browser** once with just the required keys in `missing` or `invalid`. Never pass an empty list to `edit` because that opens every setting. Explicit `setup` commands use their full scope below.
+
+Wait for the result before starting dependent work. After Save or Done, look up the settings requested in the editor again. If a key is still unresolved, report it and pause the affected work. On cancellation or expiry, keep existing settings and leave the editor closed. An unavailable model is a separate issue. Follow the availability check below.
 
 ### Edit in the browser
 

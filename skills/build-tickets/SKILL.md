@@ -15,7 +15,7 @@ This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`), the 
 
 Any mix of these, in any order:
 
-- `setup`: change the saved builders-at-once, build model, review models, structural review order, design model, advisor model (`buildTicketsAdvisor`) and build-tickets orchestrator (`buildTicketsOrchestrate`) with `rafpot-preferences` (its Edit role), then continue;
+- `setup` opens the browser editor for all build settings, including the design model and structural review order. Continue preflight after Save or Done.
 - **tickets**: ticket numbers or paths, to build only that subset of the graph;
 - **`builders <n>`**: how many builders may run at once, for this run only, for example `builders 2`;
 - **`builder <model> <level>`**: the builder model for this run only, for example `builder opus 5.5 high`;
@@ -67,7 +67,7 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
 
 Do all of this before any builder starts.
 
-1. **Resolve the settings.** Get `buildTicketsOrchestrate`, `buildTicketsAdvisor`, `build`, `review` and `maxBuilders` from `rafpot-preferences` (plus `structuralReview` for code and `design` if any ticket is labelled `paper`); values typed in the arguments override them for this run. For any key still missing, use `rafpot-preferences` in its Edit role now; this is the thread the user talks to, and builders never ask. Turn each model into a `delegate_task` target as `rafpot-preferences` describes. Each target must be available.
+1. **Resolve the settings.** Call the Skill tool for `rafpot-skills:rafpot-preferences` (or `rafpot-preferences`) for `buildTicketsOrchestrate`, `buildTicketsAdvisor`, `build`, `review` and `maxBuilders`. Include `structuralReview` for code and `design` for `paper` tickets. Honour per-run overrides. Unless the user requested `setup`, open the browser editor only for missing or invalid required settings, together in one session. Wait for confirmed settings before dispatch. Builders report blockers to you and never open the editor. Resolve and check each `delegate_task` target as described in that skill.
 2. **The orchestrator check.** Call `orchestrator_capabilities`. If this thread isn't on the `buildTicketsOrchestrate` model, show the warning from `rafpot-preferences` as its own message, then carry on. Don't stop or ask.
 3. **Find outside-review and the local helpers.** Record the absolute paths to `queue.mjs` and `batch.mjs` beside this skill. Then look for the folder containing outside-review's `SKILL.md`, `BRIEF-TEMPLATE.md` and `STRUCTURE.md` in this order:
    - `../outside-review/` beside this skill's folder;

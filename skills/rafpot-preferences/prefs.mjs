@@ -23,8 +23,8 @@
 // navigatorOrchestrate; either one that's missing takes a saved `orchestrate` (in memory when reading,
 // saved on the first write). `orchestrate` itself is left in the file for older versions.
 //
-// Writes take a lock, re-read the file, change only submitted keys, validate the whole result, write a
-// temp file in the same folder and rename it over the old one. A file that isn't valid JSON, or that
+// Writes take a lock, re-read the file, change only submitted keys, validate the edited settings, write
+// a temp file in the same folder and rename it over the old one. A file that isn't valid JSON, or that
 // has a newer version than this script knows, is never overwritten.
 //
 // Exit codes: 0 ok, 1 usage or invalid value, 2 the existing file can't be used (see the message).
@@ -132,7 +132,7 @@ function snapshot(prefs, keys) {
   return result;
 }
 
-function save(changes, baseline) {
+function save(changes, baseline, keys = KEYS) {
   mkdirSync(dir, { recursive: true });
   withLock(() => {
     const prefs = current(); // re-read inside the lock
@@ -144,7 +144,11 @@ function save(changes, baseline) {
       }
       setKey(prefs, key, value);
     }
-    for (const k of KEYS) { const v = getKey(prefs, k); if (v !== undefined && !valid(k, v)) die(2, `the saved ${k} is invalid; fix ${file} first`); }
+    // A focused editor can only repair the fields it shows. Preserve all other values as read under the lock.
+    for (const key of keys) {
+      const value = getKey(prefs, key);
+      if (value !== undefined && !valid(key, value)) die(2, `The saved ${key} is invalid. Open /rafpot-preferences to correct it.`);
+    }
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(prefs, null, 2) + '\n', { mode: 0o600 });
     renameSync(tmp, file);
@@ -167,7 +171,7 @@ try {
     const { openEditor } = await import('./setup.mjs');
     await openEditor(args, KEYS, keys => {
       const baseline = current();
-      return { ...snapshot(baseline, keys), commit: changes => save(changes, baseline) };
+      return { ...snapshot(baseline, keys), commit: changes => save(changes, baseline, keys) };
     });
   } else if (cmd === 'set') {
     const [key, raw] = args;

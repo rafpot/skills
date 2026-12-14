@@ -37,7 +37,7 @@ One panel per **distinct problem**. A request holding two problems ("why is it s
 - **Orchestrator:** `researchOrchestrate` or `researchOrchestrateAuto`, as above. `lead <model> <level>` typed with the command overrides it for this run.
 - **Researchers:** the `research` list. `models <model> <level>, …:` typed with the command overrides it for this run.
 
-Get them from `rafpot-preferences` (Lookup). Fill any missing key with its Edit role now, before dispatching; you're the thread the user talks to. Turn every model into a `delegate_task` target as `rafpot-preferences` describes, and check each is available. An unavailable model stops the run with a message naming it.
+Keep models supplied for this run, including those resolved by `navigator`. For the remaining choices call the Skill tool for `rafpot-skills:rafpot-preferences` (or `rafpot-preferences`). Look up only the researchers and the lead for this type of panel. The thread talking to the user opens one browser editor for any missing or invalid required settings and waits for confirmation. Background agents report blockers to their parent. Resolve each `delegate_task` target and check availability before dispatch. An unavailable model stops the run with a message naming it.
 
 ## 3. Write each panel's scope
 

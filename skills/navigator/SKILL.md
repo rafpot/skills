@@ -18,7 +18,7 @@ Navigator runs a [wayfinder](https://github.com/mattpocock/skills) map from this
 
 ## 1. Preflight
 
-1. **Settings.** Get `navigatorOrchestrate`, `navigatorSession`, `build`, `design`, `research`, `researchOrchestrateAuto` and `maxSessions` from `rafpot-preferences`. Values typed after the command override them for this run (see `rafpot-preferences`, "Per-run overrides"). For any key still missing, use `rafpot-preferences` in its Edit role now, before anything is dispatched; this thread is the one the user talks to. Turn each model into a target as `rafpot-preferences` describes, so both the `delegate_task` and the `t3_thread_launch` shapes are ready.
+1. **Settings.** Call the Skill tool for `rafpot-skills:rafpot-preferences` (or `rafpot-preferences`) for `navigatorOrchestrate`, `navigatorSession`, `build`, `design`, `research`, `researchOrchestrateAuto` and `maxSessions`. Apply per-run overrides first. Open one browser editor for just the remaining missing or invalid settings, if any. Wait for confirmed settings before dispatch. Prepare both `delegate_task` and `t3_thread_launch` targets as described in that skill.
 2. **The orchestrator check.** Call `orchestrator_capabilities` and compare this thread's model and level with `navigatorOrchestrate`. If they differ, **stop**: start nothing, and post this as its own message, then end the turn:
 
    > ⚠️ **navigator is set to run from `<navigatorOrchestrate model>` (`<level>`), and this thread is on `<model>` (`<level>`).** I've stopped before starting anything. Either switch this thread to `<navigatorOrchestrate model>` (`<level>`) and say **resume**, or just say **resume** to carry on with `<model>`. To change the setting itself: `/rafpot-preferences navigatorOrchestrate …`.
@@ -85,7 +85,7 @@ When you're unsure whether a ticket needs the user, run it as a peer thread. The
 ### Research tickets
 
 1. **Claim** the ticket.
-2. **Start a research panel.** Call the Skill tool for `research-panel` (or `rafpot-skills:research-panel` when your skill list shows that name) and follow its steps 2 to 4 with its "navigator's research tickets" rules. The ticket's question and the map's relevant decisions and Notes make up the scope.
+2. **Start a research panel.** Call the Skill tool for `research-panel` (or `rafpot-skills:research-panel` when your skill list shows that name) and follow its steps 2 to 4 with its "navigator's research tickets" rules. Pass the researchers and automatic lead resolved in preflight. The ticket's question and the map's relevant decisions and Notes make up the scope.
 3. **When the panel reports**, read its `summary.md`. Post the resolution comment with the answer, linking the `research/<ticket-slug>` branch, and close the ticket. Apply the map changes in step 6, including unresolved conflicts or open questions that become new tickets.
 4. **A panel that failed** or was cancelled is reported to the user, who decides whether to rerun it.
 

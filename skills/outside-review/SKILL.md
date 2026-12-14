@@ -13,9 +13,11 @@ This skill needs T3 Code (`orchestrator_capabilities` and `delegate_task`) and t
 
 Resolve ordinary reviewers below. An optional `structural <model> <level>, …` overrides only the specialist order for this run.
 
-- **Reviewers were given** (typed with the command, or written into a builder's brief): use exactly those.
-- **`setup`:** change the saved `review` models and `structuralReview` chain with `rafpot-preferences` (its Edit role), then use them.
-- **Otherwise:** get `review` from `rafpot-preferences` (its Lookup role). If it's missing and the user is talking to this thread, fill it with `rafpot-preferences`' Edit role. If you're a builder or any thread the user isn't talking to, never ask: report a blocker instead.
+- **Reviewers supplied** by the command or a builder's brief take precedence for this run.
+- **`setup`** opens the browser editor for `review` and `structuralReview` together. Wait for Save or Done before continuing.
+- **Otherwise** look up `review` only if no reviewers were supplied. Resolve `structuralReview` the same way only when a standalone review needs the specialist.
+
+For settings, call the Skill tool for `rafpot-skills:rafpot-preferences` (or `rafpot-preferences`). Outside explicit setup, open the browser editor only for missing or invalid required settings and wait for confirmation. Only the thread talking to the user may open it. Builders and other background agents report a blocker to the parent instead.
 
 Turn each reviewer into a `delegate_task` target as `rafpot-preferences` describes, and check each is available. The result is one or more reviewers, each with a model, a level and a resolved provider instance.
 

@@ -16,7 +16,7 @@ Eleven agent skills I use every day. They plan big work, build planned tickets w
 | Have several models research the same question, and get one merged answer | **research-panel** | `/research-panel <question>` | [▶ 2:13](https://player.mediadelivery.net/play/826626/0d79fdbf-3956-43a2-8a65-028e9cc9cec0) |
 | Review designs and flows drawn in Paper | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
 | See how far along the work is | **progress-report** | `/progress-report` | [▶ 1:41](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a) |
-| See or change which model does what | **rafpot-preferences** | `/rafpot-preferences` | [▶ 2:25](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) |
+| Choose models, reasoning and limits in your browser | **rafpot-preferences** | `/rafpot-preferences` | [▶ Model roles · 2:25](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) |
 | Pick up changed preferences or updated skills in a running thread | **rafpot-reload** | say you changed preferences or updated skills, or `/rafpot-reload` | |
 | Update rafpot skills to the latest version | **rafpot-update** | `/rafpot-update` | |
 | See a quick table of all rafpot skills | **rafpot-help** | `/rafpot-help` | |
@@ -104,7 +104,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 
 **Start:** `/navigator <idea>`, or `/navigator <map URL | issue number | path to map.md>`. Running it is your go-ahead for it to open the session threads.
 
-**The first time** it asks which models to use (its orchestrator, its sessions, research, research orchestrator, design, build) and how many sessions may run at once.
+**Before starting sessions**, Navigator checks the models for planning, sessions, research, design and building, plus the session limit. The browser editor opens only for missing or invalid choices.
 
 **When it's done** it gives you the decisions and the hand-off, usually a spec ready for `to-spec` and `to-tickets`.
 
@@ -135,7 +135,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 - `/build-tickets 12 13 15` builds only those tickets;
 - `/build-tickets builders 2` limits this run to two builders.
 
-**The first time** it asks for its orchestrator, its advisor model (for in-spec questions), the build model, ordinary reviewers, the structural reviewer order for code and how many builders may run at once, plus the design model if any ticket is labelled `paper`.
+**Before building**, the browser editor opens for any missing or invalid build settings. Code tickets require a structural review order. Paper tickets require a design model. Use `/build-tickets setup` to review all build settings before continuing.
 
 #### Switching a build that's already under way
 
@@ -162,7 +162,7 @@ You can move an existing build over to build-tickets at any point:
 - `/outside-review` uses your saved review models;
 - `/outside-review 6.2 sol xhigh, gemini 4 neon high` uses those models for this run only.
 
-**The first time** it asks which models should review. It asks about the structural reviewer order when first needed.
+**Before review**, the browser editor opens for any missing or invalid reviewers. It checks the structural reviewer order when a specialist is needed. Use `/outside-review setup` to edit both together.
 
 ### research-panel: several models research the same question
 
@@ -183,7 +183,7 @@ You can move an existing build over to build-tickets at any point:
 
 **It also starts by itself.** A thread you're talking to may start a panel when it hits a question that isn't answered yet, needs real investigation, and the work depends on it. It tells you in one line and says how many runs that is. navigator handles its research tickets this way. Builders and other background agents never start panels.
 
-**The first time** it asks for your research models and research orchestrators. The orchestrator runs the panel and merges the findings, and you choose it separately for panels you start and panels a thread starts by itself.
+**Before dispatch**, the browser editor opens for missing or invalid research models and the lead this panel needs. You can choose different leads for panels you start and panels a thread starts automatically.
 
 ### design-in-paper: draw design options in Paper
 
@@ -191,7 +191,7 @@ You can move an existing build over to build-tickets at any point:
 
 **What it does.** It's the way design work is done in [Paper](https://paper.design):
 - **Your thread handles the setup:** the thread you talk to gets the Paper link, connects to Paper, and checks the right file is open.
-- **A worker draws** single screens, 2–4 alternatives for real choices, or a full journey on its own page using your **design** model. Section headings group related screens.
+- **A worker draws** single screens, 2–4 alternatives for real choices, or a full journey on its own page using your **design** model. If that setting is missing or invalid, the browser editor opens for the design model alone. Section headings group related screens.
 - **Review with pick-design.** Pin feedback, compare revisions or approve the flow in one go.
 
 Agents use it by themselves whenever something needs to be drawn: navigator sessions, build-tickets' `paper` tickets, or your own request.
@@ -227,7 +227,7 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 
 ▶ [Watch the earlier guide to model roles (2:25)](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065)
 
-**What it does.** One place for which model does each job, and how many builders and sessions run at once. Interactive setup opens a local browser editor with your current choices. Other skills open it for just the missing settings when they first need them. Background builders only read preferences.
+**What it does.** Choose which model does each job and how many builders and sessions run at once. Interactive setup opens a local browser editor with your current choices. Other skills open it only for missing or invalid settings they need after applying your one-run choices. Background agents only read preferences.
 
 **Start:**
 - `/rafpot-preferences` opens the editor. Choose a model and reasoning level together, then use **Next** or jump to a section.
@@ -238,7 +238,7 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 
 ### rafpot-reload: pick up changed preferences or updated skills mid-run
 
-**What it does.** Re-reads your saved `rafpot-preferences` and/or the newest installed `SKILL.md` files for whichever rafpot skills are active in an already-running thread (`navigator`, `build-tickets`, `outside-review`, `research-panel`, `design-in-paper`, or a plain chat). It resolves updated helper scripts (like `queue.mjs` and `batch.mjs`), fills any newly added preference key, switches this thread and idle peer sessions in place via `t3_thread_configure`, safely pauses running subagents/peers to switch their model and resume, steers running workers with updated rules or downstream models mid-flight, and adjusts concurrency limits for upcoming dispatches.
+**What it does.** Reloads saved preferences and updated instructions for active skills. If the work needs a missing or invalid setting, the browser editor opens for just those choices. Cancelling leaves the running work unchanged. Once settings are ready, the thread applies new rules, switches affected workers to their new models and adjusts concurrency limits. A plain chat with no active work only reads preferences.
 
 **Start:** tell the thread you changed your preferences or updated your rafpot skills, or run `/rafpot-reload` (optionally naming a skill).
 
@@ -273,8 +273,8 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 | Research (one or more) | Opus 5.5 High · Sol 6.2 High · Terra 6.1 xHigh · Gemini 4 Neon High |
 | Research orchestrator, when you start a panel | Fable 5.2 High · Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | Research orchestrator, when a thread starts one | Opus 5.5 High · Fable 5.2 High · GPT-6.2 Astra High · Gemini 4 Neon High |
-| Builders at once | 5 · 3 · 2 · 1 |
-| Sessions at once (navigator) | 3 · 2 · 1 · 5 |
+| Builders at once | 1–5, default 5 |
+| Sessions at once (navigator) | 1–5, default 3 |
 
 - **For one run only:** name models after a command and they're used without being saved:
   ```

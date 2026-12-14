@@ -25,7 +25,7 @@ When you are a parent with no worker, you do both roles yourself.
    - **A new registration only reaches new sessions and new workers.** The tools won't appear in this turn. Dispatch the worker after registering, or tell the user to start a fresh thread if you need the tools yourself.
    - **Anything else** (Paper not installed, the port refusing, an error you can't fix): tell the user the exact steps and stop.
 3. **The open file.** Paper's MCP works on whichever file is open in the Paper app, not on the link. Call `get_basic_info` and compare the open file with the link. If they differ, ask the user to open the right file, and wait.
-4. **Dispatch the worker** with `delegate_task`. Use the `design` model from `rafpot-preferences` (Lookup), and give it:
+4. **Dispatch the worker.** Use the design model already resolved for this run if supplied. Otherwise call the Skill tool for `rafpot-skills:rafpot-preferences` (or `rafpot-preferences`) to look up `design`. If missing or invalid, open the browser editor for `design` alone and wait for confirmation. Only the parent does this, and only when delegating. Check availability before calling `delegate_task`. Give the worker:
    - the Paper link;
    - its **page name**, named after the ticket or topic;
    - the order in which the user should see each screen and state, which scenarios belong together and where the user has a choice between designs.

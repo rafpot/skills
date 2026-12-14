@@ -12,7 +12,7 @@ The recommendations shared with everyone are defined in [options.mjs](options.mj
 
 See the [main guide](../../README.md#rafpot-preferences-choose-which-model-does-what) for commands and the [earlier video guide](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) for the roles.
 
-## Local pilot
+## Local editor
 
 From this directory, `node prefs.mjs edit` starts the standalone editor with offline suggestions. Append keys to limit the session, for example `node prefs.mjs edit build maxBuilders`. T3 supplies a live catalog with `--catalog` as described in [SKILL.md](SKILL.md). The browser talks only to the local helper on a random loopback port. For an isolated demo, set `RAFPOT_PREFS_DIR` to a temporary folder.
 

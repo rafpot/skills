@@ -101,6 +101,25 @@ await test('scoped save validates every change and preserves unrelated concurren
     return { status: 'saved', saved: Object.keys(changes), custom: [custom] };
   });
 
+await test('repair only the missing and invalid keys needed by this run', ['design', 'maxBuilders'],
+  async ({ file, prefs, request }) => {
+    const saved = { version: 1, models: { review: [], build: sol }, maxBuilders: 0 };
+    writeFileSync(file, JSON.stringify(saved));
+    assert.deepEqual(prefs('get', 'build', 'design', 'maxBuilders'), {
+      values: { build: sol }, missing: ['design'], invalid: ['maxBuilders'],
+    });
+    const { revision, keys, invalid, values } = await request('/settings');
+    assert.deepEqual(keys, ['design', 'maxBuilders']);
+    assert.deepEqual(invalid, ['maxBuilders']);
+    assert.deepEqual(values, {});
+    const changes = { design: opus, maxBuilders: 3 };
+    const reply = await request('/save', { revision, changes });
+    assert.equal(reply.status, 'saved', reply.error);
+    assert.deepEqual(prefs('get', ...keys), { values: changes, missing: [], invalid: [] });
+    assert.deepEqual(prefs('show'), { ...saved, models: { ...saved.models, design: opus }, maxBuilders: 3 });
+    return { status: 'saved', saved: keys, custom: [] };
+  });
+
 await test('same-key conflicts abort the entire save, release the lock and allow reload', ['build', 'maxBuilders'],
   async ({ request, prefs, file }) => {
     const { revision } = await request('/settings');
@@ -250,6 +269,22 @@ if (process.argv.includes('--browser')) {
         await page.getByText('Setup cancelled').waitFor();
         assert.equal(readFileSync(file, 'utf8'), original);
         return { status: 'cancelled' };
+      });
+    await test(engine + ' · a standalone design repair shows just the worker and waits for Save', ['design'],
+      async ({ url, file, prefs }) => {
+        const saved = { version: 1, maxBuilders: 4, models: { design: {}, review: [sol] } };
+        writeFileSync(file, JSON.stringify(saved));
+        const page = await browser.newPage();
+        page.setDefaultTimeout(5000);
+        await page.goto(url.href);
+        await page.locator('#role-design .notice').waitFor();
+        assert.equal(await page.locator('.role').count(), 1);
+        await page.click('[data-action="next"]');
+        assert.deepEqual(prefs('show'), saved);
+        await page.getByRole('button', { name: 'Save preferences' }).click();
+        await page.getByText('Preferences saved').waitFor();
+        assert.deepEqual(prefs('show'), { ...saved, models: { ...saved.models, design: opus } });
+        return { status: 'saved', saved: ['design'], custom: [] };
       });
     await test(engine + ' · reload and close leave drafts unsaved', ['maxBuilders'], async ({ url, file }) => {
       const page = await browser.newPage();

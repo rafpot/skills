@@ -15,7 +15,7 @@ Print the table below verbatim. That is the entire reply—no intro, no extra li
 | **design-in-paper** | `/design-in-paper` *(or ask for designs)* | Draw screens, alternatives and complete journeys in Paper. |
 | **pick-design** | *(runs with design-in-paper)* | Review screens in sidebar order, compare options, pin feedback or approve a flow. |
 | **progress-report** | `/progress-report` | Show how far along a build or map is as one bar. |
-| **rafpot-preferences** | `/rafpot-preferences` | Choose models, limits and the structural review fallback order. |
+| **rafpot-preferences** | `/rafpot-preferences` | Open the browser to choose models, reasoning, review order and limits. |
 | **rafpot-reload** | `/rafpot-reload` *(or say you changed preferences / updated skills)* | Make a running thread pick up changed preferences or updated skills mid-run. |
 | **rafpot-update** | `/rafpot-update` | Update installed rafpot skills to the latest version. |
 | **rafpot-help** | `/rafpot-help` | Show this table of rafpot skills. |

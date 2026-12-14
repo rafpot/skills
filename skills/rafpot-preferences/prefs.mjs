@@ -2,6 +2,7 @@
 // Reads and writes this package's preferences. Zero dependencies. Every skill goes through this
 // script, so the file is never hand-edited by an agent.
 //
+//   node prefs.mjs edit [--catalog -] [keys…] open the local browser editor
 //   node prefs.mjs path                      print the preferences file's location
 //   node prefs.mjs show                      print the saved preferences (with any v1 import applied)
 //   node prefs.mjs get <key> [<key> …]       print {"values": {…}, "missing": [...], "invalid": [...]}
@@ -22,13 +23,14 @@
 // navigatorOrchestrate; either one that's missing takes a saved `orchestrate` (in memory when reading,
 // saved on the first write). `orchestrate` itself is left in the file for older versions.
 //
-// Writes take a lock, re-read the file, change only the one key, validate the whole result, write a
+// Writes take a lock, re-read the file, change only submitted keys, validate the whole result, write a
 // temp file in the same folder and rename it over the old one. A file that isn't valid JSON, or that
 // has a newer version than this script knows, is never overwritten.
 //
 // Exit codes: 0 ok, 1 usage or invalid value, 2 the existing file can't be used (see the message).
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync, rmdirSync, statSync, existsSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -44,7 +46,9 @@ const file = join(dir, 'preferences.json');
 const legacy = join(dir, 'settings.json');
 
 const out = (obj) => process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
-const die = (code, message) => { process.stderr.write('preferences: ' + message + '\n'); process.exit(code); };
+function die(code, message) {
+  throw Object.assign(new Error(message), { exitCode: code });
+}
 
 const isModel = (m) =>
   m && typeof m === 'object' && !Array.isArray(m) &&
@@ -117,46 +121,71 @@ function withLock(fn) {
   try { return fn(); } finally { try { rmdirSync(lock); } catch {} }
 }
 
-const [cmd, ...args] = process.argv.slice(2);
-if (cmd === 'path') {
-  process.stdout.write(file + '\n');
-} else if (cmd === 'show') {
-  out(current());
-} else if (cmd === 'get') {
-  if (!args.length) die(1, 'get needs at least one key: ' + KEYS.join(', '));
-  const unknown = args.filter((k) => !KEYS.includes(k));
-  if (unknown.length) die(1, `unknown key(s) ${unknown.join(', ')}; use ${KEYS.join(', ')}`);
-  const prefs = current();
+function snapshot(prefs, keys) {
   const result = { values: {}, missing: [], invalid: [] };
-  for (const key of args) {
+  for (const key of keys) {
     const value = getKey(prefs, key);
     if (value === undefined) result.missing.push(key);
     else if (!valid(key, value)) result.invalid.push(key);
     else result.values[key] = value;
   }
-  out(result);
-} else if (cmd === 'set') {
-  const [key, raw] = args;
-  if (!KEYS.includes(key) || raw === undefined) die(1, `usage: set <key> '<json>' with key one of ${KEYS.join(', ')}`);
-  let value;
-  try { value = JSON.parse(raw); } catch (e) { die(1, `the value isn't valid JSON: ${e.message}`); }
-  if (!valid(key, value)) {
-    const shape = MODEL_KEYS.includes(key) ? '{"provider","model","level"}'
-      : key === 'structuralReview' ? 'an ordered non-empty list of distinct {"provider","model","level"} targets'
-      : LIST_KEYS.includes(key) ? 'a non-empty list of {"provider","model","level"}' : 'a whole number from 1 to 5';
-    die(1, `${key} must be ${shape}`);
-  }
+  return result;
+}
+
+function save(changes, baseline) {
   mkdirSync(dir, { recursive: true });
   withLock(() => {
     const prefs = current(); // re-read inside the lock
     prefs.version = VERSION;
-    setKey(prefs, key, value);
+    for (const [key, value] of Object.entries(changes)) {
+      if (!valid(key, value)) die(1, `Invalid value for ${key}.`);
+      if (baseline && !isDeepStrictEqual(getKey(prefs, key), getKey(baseline, key))) {
+        die(2, `${key} changed in another session. Reload to review the latest settings.`);
+      }
+      setKey(prefs, key, value);
+    }
     for (const k of KEYS) { const v = getKey(prefs, k); if (v !== undefined && !valid(k, v)) die(2, `the saved ${k} is invalid; fix ${file} first`); }
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(prefs, null, 2) + '\n', { mode: 0o600 });
     renameSync(tmp, file);
   });
-  out({ saved: key, file });
-} else {
-  die(1, 'usage: prefs.mjs path | show | get <key>… | set <key> <json>');
+}
+
+try {
+  const [cmd, ...args] = process.argv.slice(2);
+  if (cmd === 'path') {
+    process.stdout.write(file + '\n');
+  } else if (cmd === 'show') {
+    out(current());
+  } else if (cmd === 'get') {
+    if (!args.length) die(1, 'get needs at least one key: ' + KEYS.join(', '));
+    const unknown = args.filter((k) => !KEYS.includes(k));
+    if (unknown.length) die(1, `unknown key(s) ${unknown.join(', ')}; use ${KEYS.join(', ')}`);
+    const prefs = current();
+    out(snapshot(prefs, args));
+  } else if (cmd === 'edit') {
+    const { openEditor } = await import('./setup.mjs');
+    await openEditor(args, KEYS, keys => {
+      const baseline = current();
+      return { ...snapshot(baseline, keys), commit: changes => save(changes, baseline) };
+    });
+  } else if (cmd === 'set') {
+    const [key, raw] = args;
+    if (!KEYS.includes(key) || raw === undefined) die(1, `usage: set <key> '<json>' with key one of ${KEYS.join(', ')}`);
+    let value;
+    try { value = JSON.parse(raw); } catch (e) { die(1, `the value isn't valid JSON: ${e.message}`); }
+    if (!valid(key, value)) {
+      const shape = MODEL_KEYS.includes(key) ? '{"provider","model","level"}'
+        : key === 'structuralReview' ? 'an ordered non-empty list of distinct {"provider","model","level"} targets'
+        : LIST_KEYS.includes(key) ? 'a non-empty list of {"provider","model","level"}' : 'a whole number from 1 to 5';
+      die(1, `${key} must be ${shape}`);
+    }
+    save({ [key]: value });
+    out({ saved: key, file });
+  } else {
+    die(1, 'usage: prefs.mjs edit [--catalog -] [--no-open] [keys…] | path | show | get <key>… | set <key> <json>');
+  }
+} catch (err) {
+  console.error('preferences: ' + err.message);
+  process.exitCode = err.exitCode || 1;
 }

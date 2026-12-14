@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **rafpot-preferences** opens a local browser editor for interactive setup. Choose models and reasoning together, search or enter custom models, order backups, and preview recommended choices before saving. The editor follows system appearance and reduced motion. Background lookups, direct edits and the existing settings format stay compatible.
+
 ## 1.10.0 (2026-12-14)
 
 - **build-tickets** assigns owners for shared work, honours manual checkpoints in plans and checks significant changes before merge. Batch reviews look for duplication and growing complexity across the entire run. An unchanged single-ticket batch can reuse an equivalent review.

@@ -225,13 +225,14 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 
 ### rafpot-preferences: choose which model does what
 
-▶ [Watch the 2:25 video](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065)
+▶ [Watch the earlier guide to model roles (2:25)](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065)
 
-**What it does.** One place for which model does each job, and how many builders and sessions run at once. Other skills ask for anything missing **in the chat, the first time they need it**, never when you install or update. Background builders never ask.
+**What it does.** One place for which model does each job, and how many builders and sessions run at once. Interactive setup opens a local browser editor with your current choices. Other skills open it for just the missing settings when they first need them. Background builders only read preferences.
 
 **Start:**
-- `/rafpot-preferences` walks through everything;
-- `/rafpot-preferences show` prints what's saved;
+- `/rafpot-preferences` opens the editor. Choose a model and reasoning level together, then use **Next** or jump to a section.
+- `/rafpot-preferences build` opens only the builder setting.
+- `/rafpot-preferences show` prints what's saved.
 - `/rafpot-preferences review sol xhigh, neon high` changes ordinary reviewers.
 - `/rafpot-preferences structuralReview opus 5.5 high, fable 5.2 high, neon 4 high` saves the structural reviewer and ordered quota backups.
 
@@ -255,9 +256,11 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 
 ## Choosing models
 
-Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and updates never touch that file. Choices from earlier versions are imported automatically. Only models your T3 Code actually has are offered.
+Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and updates never touch that file. Choices from earlier versions are imported automatically. The editor lists models and reasoning levels from T3 Code. **Custom model** accepts a provider, model ID and level outside that list. T3 checks those choices before use.
 
-| Job | Suggested (first is the default) |
+**Use recommended** previews the defaults for the open settings. A single role gets the first available suggestion. Reviewers and researchers get the first two available suggestions, and structural review gets the available backups in order. You can undo the preview, change individual choices, or restore a saved value. **Review & save** shows changes before you commit them. Cancel leaves your settings untouched.
+
+| Job | Suggestions in preference order |
 |---|---|
 | Orchestrator for /build-tickets (the thread you run it in) | Fable 5.2 High · Gemini 4 Neon High · GPT-6.2 Astra High |
 | Advisor for /build-tickets (in-spec questions & minor steers) | Fable 5.2 Medium · Gemini 4 Neon Medium · GPT-6.2 Astra Medium · Opus 5.5 Medium |

@@ -1,0 +1,231 @@
+// The normal suite exercises the real launcher and HTTP session. Add --browser for Playwright.
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { catalog, suggestions, recommendations } from './options.mjs';
+
+const script = fileURLToPath(new URL('./prefs.mjs', import.meta.url));
+const rows = [
+  ['claudeAgent', 'claude-opus-5-5', 'medium high', 'medium'],
+  ['claudeAgent', 'claude-fable-5-2', 'low medium high', 'medium'],
+  ['antigravity', 'gemini-4-neon', 'medium high', 'high'],
+  ['codex', 'gpt-6.2-sol', 'low high xhigh', 'low'],
+];
+const opus = { provider: 'claudeAgent', model: 'claude-opus-5-5', level: 'high' };
+const sol = { provider: 'codex', model: 'gpt-6.2-sol', level: 'xhigh' };
+const custom = { provider: 'local', model: 'new/model', level: 'deep' };
+const model = { id: 'gpt-6.2-sol', options: [{ id: 'reasoningEffort', values: ['low', 'high'], default: 'low' }] };
+const p = { driverKind: 'codex', canRunChildTask: true, models: [model], providerInstanceId: 'private-instance' };
+const models = catalog({ providers: [p, { ...p, driverKind: 'disabled', canRunChildTask: false }, p] });
+assert.equal(models.length, 1);
+assert.ok(!JSON.stringify(models).includes('private-instance'));
+assert.deepEqual(recommendations(suggestions(['review', 'research'], models)), { research: [{ ...sol, level: 'high' }] });
+assert.deepEqual(recommendations(suggestions(['review', 'structuralReview'], catalog(rows))), {
+  review: [sol, opus], structuralReview: [opus, { ...opus, model: 'claude-fable-5-2' },
+    { provider: 'antigravity', model: 'gemini-4-neon', level: 'high' }],
+});
+assert.throws(() => catalog([['codex', 'gpt', []]]));
+console.log('ok   editor filters by provider, model and level and preserves structural order');
+
+async function test(title, keys, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'preferences-editor-'));
+  const env = { ...process.env, RAFPOT_PREFS_DIR: dir };
+  const file = join(dir, 'preferences.json');
+  const prefs = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args], { env }));
+  const proc = spawn(process.execPath, [script, 'edit', '--no-open', '--catalog', '-', ...keys], { env });
+  try {
+    const exit = once(proc, 'close');
+    const ready = once(proc.stderr, 'data', { signal: AbortSignal.timeout(5000) });
+    proc.stdin.end(JSON.stringify(rows));
+    const [message] = await ready;
+    const url = new URL(String(message).match(/http:\/\/127\.0\.0\.1:\d+\/#\w+/)?.[0]);
+    let output = '';
+    proc.stdout.on('data', data => { output += data; });
+    const request = async (path, data, headers = {}) => {
+      const response = await fetch(url.origin + path, {
+        method: data ? 'POST' : 'GET',
+        headers: { 'Content-Type': 'application/json', 'X-Rafpot-Session': url.hash.slice(1), ...headers },
+        body: data && JSON.stringify(data),
+      });
+      return { status: response.status, ...await response.json() };
+    };
+    const expected = await fn({ url, prefs, request, file });
+    const [code] = await Promise.race([exit, new Promise((_, reject) => setTimeout(() => reject(new Error('Session did not close')), 8000).unref())]);
+    assert.equal(code, 0);
+    assert.deepEqual(JSON.parse(output), expected);
+    console.log('ok  ', title);
+  } finally {
+    if (proc.exitCode === null) proc.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+await test('local sessions reject foreign requests and stale tabs, cancel writes nothing', [], async ({ request, file, url }) => {
+  assert.equal((await fetch(url.origin + '/settings')).status, 403);
+  assert.equal((await request('/settings', null, { Origin: 'https://example.org' })).status, 403);
+  const initial = await request('/settings');
+  assert.equal(initial.keys.length, 13);
+  assert.equal(Object.keys(recommendations(suggestions(initial.keys, initial.models))).length, 13);
+  const watching = request('/watch', { revision: initial.revision });
+  const { revision } = await request('/settings');
+  assert.ok(['replaced', 409].includes((await watching).status));
+  assert.equal((await request('/save', { revision: initial.revision, changes: { build: opus } })).status, 409);
+  assert.equal((await request('/cancel', { revision })).status, 'cancelled');
+  assert.ok(!existsSync(file));
+  return { status: 'cancelled' };
+});
+
+await test('scoped save validates every change and preserves unrelated concurrent edits', ['build', 'maxBuilders', 'structuralReview'],
+  async ({ file, prefs, request }) => {
+    writeFileSync(file, JSON.stringify({ version: 1, keep: true, models: { design: opus } }));
+    const { revision, keys, values } = await request('/settings');
+    assert.deepEqual(keys, ['build', 'maxBuilders', 'structuralReview']);
+    assert.deepEqual(values, {});
+    const save = changes => request('/save', { revision, changes });
+    for (const changes of [{ design: sol }, { build: opus, maxBuilders: 0 }, { build: { ...sol, level: 'unlisted' } },
+      { structuralReview: [opus, opus] }, { structuralReview: [] }, { build: [opus] }, { build: null }]) {
+      assert.equal((await save(changes)).status, 400);
+    }
+    assert.deepEqual(prefs('show').models, { design: opus });
+    prefs('set', 'maxSessions', '2');
+    const changes = { build: custom, maxBuilders: 4, structuralReview: [sol, opus] };
+    const response = await save(changes);
+    assert.equal(response.status, 'saved');
+    assert.deepEqual(prefs('show'), { version: 1, keep: true, maxSessions: 2, maxBuilders: 4,
+      models: { design: opus, build: custom, structuralReview: [sol, opus] } });
+    return { status: 'saved', saved: Object.keys(changes), custom: [custom] };
+  });
+
+await test('same-key conflicts abort the entire save, release the lock and allow reload', ['build', 'maxBuilders'],
+  async ({ request, prefs, file }) => {
+    const { revision } = await request('/settings');
+    prefs('set', 'build', JSON.stringify(sol));
+    const response = await request('/save', { revision, changes: { maxBuilders: 2, build: opus } });
+    assert.equal(response.status, 409);
+    assert.match(response.error, /another session/);
+    assert.ok(!existsSync(file + '.lock'));
+    assert.deepEqual(prefs('show'), { version: 1, models: { build: sol } });
+    const latest = await request('/settings');
+    assert.deepEqual(latest.values.build, sol);
+    assert.equal((await request('/save', { revision: latest.revision, changes: { build: opus } })).status, 'saved');
+    return { status: 'saved', saved: ['build'], custom: [] };
+  });
+
+await test('broken or newer settings cannot be overwritten by an open editor', ['build'], async ({ request, file }) => {
+  const { revision } = await request('/settings');
+  for (const text of ['{', '{"version":99}']) {
+    writeFileSync(file, text);
+    assert.equal((await request('/save', { revision, changes: { build: opus } })).status, 409);
+    assert.equal(readFileSync(file, 'utf8'), text);
+  }
+  await request('/cancel', { revision });
+  return { status: 'cancelled' };
+});
+
+if (process.argv.includes('--browser')) {
+  const engine = process.env.BROWSER_ENGINE || 'chromium';
+  const browser = await createRequire(import.meta.url)('playwright')[engine].launch();
+  try {
+    await test(engine + ' · live appearance, keyboard, add, reorder, custom, undo, navigation and persistence', [],
+      async ({ url, file, prefs }) => {
+        const page = await browser.newPage({ colorScheme: 'light', viewport: { width: 1280, height: 800 } });
+        page.setDefaultTimeout(5000);
+        const errors = [];
+        page.on('pageerror', err => errors.push(err.message));
+        const find = selector => page.locator(selector);
+        const button = a => find('[data-action="' + a + '"]');
+        const click = a => button(a).click();
+        const press = key => page.keyboard.press(key);
+        const color = () => find('#shell').evaluate(e => getComputedStyle(e).backgroundColor);
+        const effort = k => find('[data-effort="' + k + '"]');
+        await page.goto(url.href);
+        await find('#role-build').waitFor();
+        const light = await color();
+        await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+        await page.waitForFunction(initial => getComputedStyle(document.querySelector('#shell')).backgroundColor !== initial, light);
+        await button('model:build:0').focus();
+        await press('Enter');
+        await find('#search').fill('sol');
+        await press('ArrowDown');
+        await press('Enter');
+        assert.equal(await effort('build:0').inputValue(), 'low');
+        await effort('build:0').selectOption('xhigh');
+        await press('Control+Enter');
+        await click('up:structuralReview:1');
+        await click('remove:review:1');
+        await click('model:review:1');
+        await find('#search').fill('neon');
+        await press('Enter');
+        await click('next');
+        await click('model:design:0');
+        await find('#custom').click();
+        for (const [k, v] of Object.entries(custom)) await find('#manual input[name=' + k + ']').fill(v);
+        await press('Enter');
+        await click('next');
+        await click('next');
+        await click('count:maxBuilders:4');
+        await click('back');
+        await click('preset');
+        await click('undo');
+        await click('edit:0');
+        assert.equal(await effort('build:0').inputValue(), 'xhigh');
+        await click('next');
+        assert.equal(await find('h1').innerText(), 'Review & save');
+        assert.equal(existsSync(file), false);
+        await click('next');
+        await page.getByText('Preferences saved').waitFor();
+        const saved = prefs('show');
+        assert.equal(Object.keys(saved.models).length, 11);
+        assert.equal(saved.maxBuilders, 4);
+        assert.deepEqual(saved.models.build, sol);
+        assert.deepEqual(saved.models.design, custom);
+        assert.equal(saved.models.review[1].model, 'gemini-4-neon');
+        assert.deepEqual(saved.models.structuralReview[1], opus);
+        assert.deepEqual(errors, []);
+        return { status: 'saved', saved: Object.keys(saved.models).concat('maxBuilders', 'maxSessions'), custom: [custom] };
+      });
+
+    await test(engine + ' · mobile setup retains existing settings and exposes all reasoning controls', ['review', 'structuralReview', 'maxSessions'],
+      async ({ url, prefs, file }) => {
+        prefs('set', 'review', JSON.stringify([opus, sol]));
+        const original = readFileSync(file, 'utf8');
+        const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+        page.setDefaultTimeout(5000);
+        await page.goto(url.href);
+        await page.waitForSelector('#role-review');
+        assert.match(await page.locator('.model').first().innerText(), /Opus/);
+        for (const width of [320, 390, 600, 768, 1024]) {
+          await page.setViewportSize({ width, height: 780 });
+          assert.ok(await page.locator('.effort').evaluateAll(items => items.length === 5 && items.every(el => el.offsetWidth >= 100)));
+          assert.ok(await page.evaluate(() => ['body', '#scroll', 'aside'].every(s => {
+            const e = document.querySelector(s);
+            return e.scrollWidth <= e.clientWidth;
+          })));
+        }
+        await page.setViewportSize({ width: 390, height: 780 });
+        await page.selectOption('#jump', '1');
+        await page.click('[data-action="count:maxSessions:4"]');
+        await page.click('[data-action="cancel"]');
+        await page.getByText('Setup cancelled').waitFor();
+        assert.equal(readFileSync(file, 'utf8'), original);
+        return { status: 'cancelled' };
+      });
+    await test(engine + ' · reload and close leave drafts unsaved', ['maxBuilders'], async ({ url, file }) => {
+      const page = await browser.newPage();
+      await page.goto(url.href);
+      await page.click('[data-action="count:maxBuilders:4"]');
+      await page.reload();
+      await page.waitForSelector('[data-action="count:maxBuilders:5"][aria-pressed=true]');
+      await page.close({ runBeforeUnload: true });
+      assert.ok(!existsSync(file));
+      return { status: 'cancelled' };
+    });
+  } finally {
+    await browser.close();
+  }
+}

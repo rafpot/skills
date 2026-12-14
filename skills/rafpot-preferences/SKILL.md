@@ -1,7 +1,7 @@
 ---
 name: rafpot-preferences
-description: The models and limits the rafpot skills use (orchestrators, build-tickets advisor, navigator's sessions, build, review, structural review, design, research, research orchestrators, builders at once, sessions at once). Use to look one up for navigator, build-tickets, outside-review, design-in-paper or research-panel, or when the user wants to see or change them. Never for app settings or the user's general preferences.
-argument-hint: "[show | <key> <value>]"
+description: Open Rafpot Preferences in the browser to choose models, reasoning, reviewer order and concurrency limits for rafpot skills. Also handles read-only settings lookups for navigator, build-tickets, outside-review, design-in-paper and research-panel, and direct setting commands. Never for app settings or the user's general preferences.
+argument-hint: "[show | <key> [value]]"
 ---
 
 # rafpot-preferences
@@ -34,7 +34,7 @@ A model is `{"provider": "<driverKind>", "model": "<model id>", "level": "<reaso
 
 ## Suggestions
 
-The author keeps this table up to date. The first option is the suggested default. Options are offered as model and level together.
+The table reflects the presets in [options.mjs](options.mjs). The editor suggests the first available model and level for a single role, the first two available for a parallel panel, and the full available chain for structural review. Saved choices take precedence. The count defaults are five builders and three sessions.
 
 | Key | Pick | Options |
 |---|---|---|
@@ -54,7 +54,7 @@ The author keeps this table up to date. The first option is the suggested defaul
 
 ### Structural review order
 
-Offer the available entries in the order above as one suggested chain. Allow a single model or a custom ordered list. Save the exact approved order as a non-empty JSON array of distinct targets. An existing install missing this key can keep all other settings. Example command `/rafpot-preferences structuralReview opus 5.5 high, fable 5.2 high, neon 4 high`.
+The editor offers available entries in the order above as one suggested chain. It also supports a single model or a custom ordered list. Save the exact approved order as a non-empty JSON array of distinct targets. An existing install missing this key can keep all other settings. Example command `/rafpot-preferences structuralReview opus 5.5 high, fable 5.2 high, neon 4 high`.
 
 Resolve the targets at preflight. Launch **one** fresh specialist on the first target, even if the same model has another role. Only an explicit quota or rate-limit failure authorizes the next listed target, in order, once each. Record attempts, reasons and the actual reviewer. Never use this chain as a parallel panel or change the saved order. Unavailable models, cancellation, crashes and missing reports are errors, not quota. On exhaustion hold affected work, report the blocker and keep independent work moving. Ordinary review and research settings are separate.
 
@@ -66,27 +66,34 @@ For another skill that needs values, and always for builders, subagents and any 
 
 1. Run `prefs.mjs get <keys>`.
 2. Return the values. Report `missing` and `invalid` keys as they are.
-3. **Never ask the user, and never run `set`.** A builder or subagent with a missing value returns a blocker to its parent instead.
+3. **Never ask the user or run `edit` or `set`.** A builder or subagent with a missing value returns a blocker to its parent instead.
 
-### Edit: ask and save
+### Edit in the browser
 
-Only in a thread the user is talking to. This covers `/rafpot-preferences`, `/rafpot-preferences <key> <value>`, `/outside-review setup`, `/build-tickets setup`, and a parent skill filling a missing key before it dispatches anything.
+Only a thread talking to the user opens an editor or saves settings. For interactive setup, open the browser directly. Skip the chat questionnaire and T3 question forms.
 
-- **`/rafpot-preferences`:** run `show`, then go through every key in the table order. Show the saved choice and offer to keep it or change it.
-- **`/rafpot-preferences show`:** print what's saved, in plain words, plus the file's path (`prefs.mjs path`).
-- **`/rafpot-preferences <key> <value>`**, for example `/rafpot-preferences review sol xhigh, neon high`: resolve and save that key with no questions.
-- **Filling missing keys:** ask only for the keys the calling skill needs.
+- `/rafpot-preferences` opens all sections with saved choices loaded. `/rafpot-preferences <key>` opens just that setting.
+- For `/outside-review setup` pass `review structuralReview`. For `/build-tickets setup` pass `buildTicketsOrchestrate buildTicketsAdvisor build review structuralReview design maxBuilders`. When another skill needs missing or invalid settings, pass only those keys.
+- `/rafpot-preferences show` stays read-only. Summarize `prefs.mjs show` and give the path from `prefs.mjs path`.
+- An explicit key **and** value, such as `/rafpot-preferences review sol xhigh, neon high`, remains a direct edit. Resolve names and supported levels with `orchestrator_capabilities` (use `search` when needed), check counts are integers from 1 to 5, then use `prefs.mjs set` once. For an ambiguous choice, open the focused editor.
 
-**How to ask**, for each key:
+#### Launch and wait
 
-1. **Find what's available.** Call T3 Code's `orchestrator_capabilities`. A suggestion counts as available when an enabled provider of its `driverKind` with `canRunChildTask: true` lists the model and accepts the level. Hide any suggestion that isn't available.
-2. **Ask** with your harness's question tool.
-   - If it supports multi-select (Claude Code's `AskUserQuestion` with `multiSelect: true`), use checkboxes for `review` and `research`, an ordered choice for `structuralReview` (offer the whole suggested chain, primary alone, or custom order), and a single choice for the rest.
-   - A question fits at most four options, so show the first four available suggestions. "Other" takes anything typed.
-   - With no question tool (for example Codex), post a numbered list in chat and ask for the numbers, such as `1, 3`.
-3. **A typed model** ("Other") is resolved with `orchestrator_capabilities`, using its `search` for names outside the short list. Then ask its level from that model's option values.
-4. **Counts** must be whole numbers from 1 to 5; ask again for anything else.
-5. **Save each answer** with `prefs.mjs set`. If `set` exits with code 2, show the user its message, use the answer for this run only, and tell them the file needs fixing.
+1. Get the current `orchestrator_capabilities`. Include all models with reasoning options on providers with `canRunChildTask: true`. If the list is truncated, search for missing saved or suggested models before opening. Retain the exact driver kind, model ID, reasoning values and default from `reasoningEffort`, `effort` or `thought_level`. Never send credentials or machine-specific instance IDs.
+2. Start the command below with a long timeout. Replace the example rows with the actual catalog. Append any scoped keys after the dash and before the input redirection. Pass the JSON via standard input, or pass a temporary JSON file in place of `-`. The helper also understands the T3 `{"providers":[…]}` shape. No build or separate app install is needed.
+
+```bash
+node "<this skill's folder>/prefs.mjs" edit --catalog - <<'MODELS'
+[
+  ["claudeAgent", "claude-opus-5-5", "low medium high", "medium", "Claude Opus 5.5"],
+  ["codex", "gpt-6.2-sol", "low medium high xhigh", "low", "GPT-6.2 Sol"]
+]
+MODELS
+```
+
+3. Tell the user the editor is open. If automatic opening fails, give them the local session link printed on stderr. The user can search models, enter a custom provider, model ID and reasoning, reorder backups, or preview the recommended setup. **Review & save** shows the draft. Only **Save preferences** commits changes. **Done** confirms unchanged settings.
+4. Wait for the JSON result on stdout. On `saved`, re-read the relevant keys with `prefs.mjs get` and report changes briefly. The helper already saved the approved changes in one write. Never replay individual saves. Check any `custom` targets outside the supplied catalog with `orchestrator_capabilities` search before using them. If unavailable, say which saved choice needs attention and offer a focused edit. Never substitute. On `cancelled` or `expired`, leave preferences alone and pause dependent setup. Closing the tab discards its draft. A session expires after two hours of inactivity.
+5. If no browser is available or the user explicitly wants text setup, use the table above with available models and supported levels. Accept typed choices or lists and validate before using `set`. On exit code 2, report the file error. Never overwrite a broken or newer file.
 
 ## Per-run overrides
 
@@ -102,7 +109,7 @@ They take precedence over saved values. A typed model with no level gets the lev
 
 ## Turning a saved model into a target
 
-- **Find the instance.** Find an enabled provider instance with the model's `driverKind` and `canRunChildTask: true` that lists the model. If several match, use the calling thread's own instance (`inheritedProviderInstanceId`) when it's one of them, else the first.
+- **Find the instance.** Find an enabled provider instance with the model's `driverKind` and `canRunChildTask: true` that lists the model and supports the chosen reasoning level. If several match, use the calling thread's own instance (`inheritedProviderInstanceId`) when it's one of them, else the first.
 - **Set the level.** Put `level` into the model's reasoning option, whichever of `reasoningEffort`, `effort` or `thought_level` it has. Set no other options, and in particular no `serviceTier`.
 - **The two shapes:**
   - `delegate_task` takes `target: { "providerInstanceId": <instance>, "model": <model>, "options": { <reasoning option>: <level> } }`.

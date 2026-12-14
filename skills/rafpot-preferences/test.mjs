@@ -156,3 +156,5 @@ rmSync(d, { recursive: true, force: true });
 n++; console.log('ok   concurrent writers keep every key');
 
 console.log(`All ${n} tests passed.`);
+
+await import('./test-editor.mjs');

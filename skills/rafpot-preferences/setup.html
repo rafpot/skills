@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Rafpot Preferences</title>
+  <link rel="stylesheet" href="/setup.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <main id="shell" hidden>
+    <aside>
+      <div class="identity">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2">
+            <path d="m4 11 12-6 12 6-12 6zM4 16l12 6 12-6M4 21l12 6 12-6"/>
+          </svg>
+        </div>
+        <div>Rafpot<span>Preferences</span></div>
+      </div>
+      <nav aria-label="Setup steps" id="nav"></nav>
+      <select aria-label="Jump to step" id="jump"></select>
+      <button id="preset" data-action="preset" title="Preview the recommended choices for all steps"></button>
+    </aside>
+    <div id="panel">
+      <header>
+        <div id="progress"></div>
+        <button class="quiet" data-action="cancel">Cancel</button>
+      </header>
+      <div id="scroll">
+        <section id="content" aria-labelledby="title"></section>
+      </div>
+      <div id="error" role="alert" hidden></div>
+      <footer id="actions"></footer>
+    </div>
+  </main>
+  <div id="result" role="status">Opening preferences…</div>
+  <dialog id="picker" aria-labelledby="picker-title">
+    <div class="dialog-head">
+      <h2 id="picker-title">Choose a model</h2>
+      <button class="icon" id="dismiss" aria-label="Close"></button>
+    </div>
+    <div id="library">
+      <label class="filter"><span id="search-icon"></span>
+        <input id="search" type="search" autocomplete="off" autofocus aria-label="Search models" placeholder="Search models or providers">
+      </label>
+      <div id="results" aria-label="Available models" role="group"></div>
+      <button id="custom" class="secondary">Custom model</button>
+    </div>
+    <form id="manual" hidden>
+      <p>These IDs are saved as entered. T3 checks availability before running a task.</p>
+      <label>Provider<input name="provider" placeholder="codex" list="drivers" required maxlength="256"></label>
+      <datalist id="drivers"></datalist>
+      <label>Model ID<input name="model" placeholder="model-id" required maxlength="256"></label>
+      <label>Reasoning level<input name="level" placeholder="high" list="levels" required maxlength="256"></label>
+      <datalist id="levels"></datalist>
+      <p role="alert" id="problem"></p>
+      <div class="between"><button type="button" id="browse" class="quiet">All models</button>
+        <button type="submit" class="primary">Use model</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

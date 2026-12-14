@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.10.0 (2026-12-14)
+
 - **build-tickets** assigns owners for shared work, honours manual checkpoints in plans and checks significant changes before merge. Batch reviews look for duplication and growing complexity across the entire run. An unchanged single-ticket batch can reuse an equivalent review.
 - **Structural holds** keep affected tickets and dependents open while independent work continues. The batch helper checks review evidence against the actual work. Fixes get focused rechecks within a shared three-round limit. The final report includes structural findings, shared implementations and review costs.
 - **outside-review** separates user requirements from builder choices. Reviewers can block demonstrated structural harm, including lost default-path coverage. Unrelated inherited debt stays in the report without creating cleanup tickets.

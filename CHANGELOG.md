@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.11.0 (2026-12-14)
+
 - **rafpot-preferences** opens a local browser editor. Choose a model and reasoning level together, search or enter custom models, order backups, and preview recommendations before saving your personal defaults. The editor has keyboard-friendly menus and follows system appearance and reduced motion.
 - **build-tickets, navigator, outside-review, research-panel, design-in-paper and rafpot-reload** open the editor for just the missing or invalid settings their work needs. Cancelling leaves preferences untouched. Background agents stay read-only.
 - Fixing a setting in the editor now works even if a separate setting outside the current session is invalid. Your existing preferences, direct commands and one-run overrides still work.

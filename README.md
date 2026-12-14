@@ -112,15 +112,16 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 
 ▶ [Watch the 2:39 video](https://player.mediadelivery.net/play/826626/195494c6-21d7-4043-9843-275a2a74da8b)
 
-**What it does.** One orchestrator runs 1–5 parallel builders and respects ticket dependencies. It assigns required checks before anyone starts, including any checks your project explicitly requires per ticket or before a push.
+**What it does.** One orchestrator runs 1–5 parallel builders. It assigns owners for shared work and turns manual checkpoints in the plan into explicit dependencies. It assigns required checks before anyone starts, including any checks your project explicitly requires per ticket or before a push.
 
-- **Builders** work test-first in separate worktrees. They run targeted tests, lint changed files and get two self-reviews. Standard work gets one outside reviewer, rotated across your saved models. High-risk changes get all your saved reviewers. Outside review has a three-round cap. Small routine changes can finish after self-review. Builders report discoveries to the orchestrator, which owns ticket decisions.
-- **Visual-only changes** can qualify for self-review at any size. The builder must inspect the rendered design, including relevant screen sizes and appearance modes. Missing evidence triggers outside review and a visible warning. Changes to behaviour, accessibility or shared components always get outside review.
-- **Verification** runs on the integration branch after five code tickets merge, sooner for shared changes or waiting dependents, and for any remainder. Each batch gets a full typecheck, repository-wide guards and all relevant suites. Tickets stay **Merged · awaiting verification** until checks pass. Then the orchestrator closes them and releases dependents. The final commit gets the complete suite and build.
+- **Builders** search for existing flows, components and helpers before coding, then work test-first in separate worktrees. They run targeted tests, lint changed files and get two self-reviews. Standard work gets one outside reviewer, rotated across your saved models. High-risk changes get all your saved reviewers. Outside review has a three-round cap. Small routine tickets can skip individual outside review. Builders report discoveries to the orchestrator, which owns ticket decisions.
+- **Structural review** checks significant changes before merge. Every batch gets a review of interactions and cumulative changes since the start of the run, including test growth. An unchanged single-ticket batch can reuse an equivalent review. Builders fix concrete harm they introduce or worsen. Existing unrelated debt stays in the report. The final summary shows shared implementations, problems fixed, outstanding concerns and review costs. See [review triggers](skills/outside-review/STRUCTURE.md) and [evidence and holds](skills/build-tickets/STRUCTURAL-REVIEW.md).
+- **Visual-only changes** can qualify for self-review at any size. Verify the meaning of design tokens where applicable. The builder must inspect the rendered design, including relevant screen sizes and appearance modes. Missing evidence triggers outside review and a visible warning. Changes to behaviour, accessibility or shared components always get outside review.
+- **Verification** runs on the integration branch after five code tickets merge, sooner for shared changes or waiting dependents, and for any remainder. Each batch gets a full typecheck, repository-wide guards and all relevant suites. Tickets stay **Merged · awaiting verification** until technical checks and structural evidence clear them. A structural hold keeps the affected tickets and their dependents waiting while unrelated tickets continue. The final commit gets the complete suite and build.
 - **Failed checks** are traced to individual merges. The original builder gets up to three automatic repair attempts per batch before the orchestrator investigates. Independent work continues.
 - **Local queue.** File inspection, searches and ordinary Git work run directly. Isolated single-worker browser specs use the light lane. One heavy job runs at a time across projects. Capable machines keep a light slot available alongside it. Runs with at least 10 code tickets report batches, automatic repairs, visual exemptions and queue waits.
-- **Frozen scope, automatic finish pass & clean follow-up tables.** At preflight it pins the exact ticket IDs for the run (flagging any un-sliced umbrella epics up front and skipping `follow-up` issues unless requested). Immaterial noise is dropped (`Leave`, never ticketed); genuine P1s and missing glue admit immediately behind a bounded cap; and once all pinned tickets are verified, an automatic **finish pass** fixes small, evidence-backed spec/invariant defects inside this feature (capped at `min(8, ceil(pinned / 5))`, with Tier 2 or undecided-policy items held for your call). Everything else is parked in `follow-up` and summarized at the end in scannable Markdown tables (**Added & built automatically**, **Held for your call**, **Nice to have later**, **Follow-up backlog**).
-- **Merging & decisions.** The orchestrator records each merge and keeps the builder's worktree until verification passes. Minor in-spec questions and steers go to the **advisor** subagent (`buildTicketsAdvisor`); only true spec-drift decisions pause dependent tickets while independent work keeps moving overnight.
+- **Frozen scope, automatic finish pass & clean follow-up tables.** At preflight it pins the exact ticket IDs for the run (flagging any un-sliced umbrella epics up front and skipping `follow-up` issues unless requested). Immaterial noise is dropped (`Leave`, never ticketed); genuine P1s and missing glue admit immediately behind a bounded cap; and once all pinned tickets are verified, an automatic **finish pass** fixes small, evidence-backed spec/invariant defects inside this feature (capped at `min(8, ceil(pinned / 5))`, with Tier 2 or undecided-policy items held for your call). Other material out-of-scope defects are parked in `follow-up` and summarized at the end in scannable Markdown tables (**Added & built automatically**, **Held for your call**, **Nice to have later**, **Follow-up backlog**).
+- **Merging & decisions.** The orchestrator records each merge and keeps the builder's worktree until verification passes. Minor in-spec questions and steers go to the **advisor** subagent (`buildTicketsAdvisor`); questions for you, review holds and human checkpoints pause dependent tickets while independent work keeps moving overnight.
 - **Tickets labelled `paper`** are design tickets. A design worker draws them in Paper, you review screens or flows with pick-design, and the ticket is done once you've approved the design and the team has resolved all feedback. There's no code review for these.
 
 **Use it when** you have a spec and tickets with "Blocked by" links, as Matt's `to-spec` → `to-tickets` produce, as GitHub issues or local ticket files.
@@ -134,7 +135,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 - `/build-tickets 12 13 15` builds only those tickets;
 - `/build-tickets builders 2` limits this run to two builders.
 
-**The first time** it asks for its orchestrator, its advisor model (for in-spec questions), the build model, the review models and how many builders may run at once, plus the design model if any ticket is labelled `paper`.
+**The first time** it asks for its orchestrator, its advisor model (for in-spec questions), the build model, ordinary reviewers, the structural reviewer order for code and how many builders may run at once, plus the design model if any ticket is labelled `paper`.
 
 #### Switching a build that's already under way
 
@@ -149,9 +150,9 @@ You can move an existing build over to build-tickets at any point:
 ▶ [Watch the 2:31 video](https://player.mediadelivery.net/play/826626/6946ee52-59b4-494e-8255-496ebd4fd48a)
 
 **What it does.**
-- **Writes a brief** about the work this chat just built: what was decided, what's deliberate, and where the risk is.
-- **Sends it to reviewers.** One or more other models review it independently, each writing its own findings file in `docs/review/`.
-- **Acts on the findings.** It fixes material in-scope findings itself (capped at 3 rounds max), drops immaterial noise (`Leave`, never ticketed), declines already-tracked or invalid comments, separates real out-of-scope discoveries as `Follow-up`, and asks you only about genuine in-scope direction choices (`Steer`).
+- **Writes a brief** separating your requirements from the builder's implementation choices. Reviewers can challenge the latter.
+- **Sends it to reviewers.** One or more other models review it independently, each writing its own findings file in `docs/review/`. Significant changes get a dedicated structural reviewer. The [checklist](skills/outside-review/STRUCTURE.md) covers duplication, growing responsibilities, complexity, coverage and design system conventions.
+- **Acts on the findings.** It fixes material in-scope findings, gets fresh checks on structural fixes within three shared rounds, records unrelated structural debt without creating issues, drops immaterial noise (`Leave`, never ticketed), declines already-tracked or invalid comments, separates real out-of-scope discoveries as `Follow-up`, and asks you only about genuine in-scope direction choices (`Steer`).
 
 **Use it when** you've just finished a feature or ticket in a chat and want an independent check before moving on. `build-tickets` chooses outside reviewers by risk.
 
@@ -161,7 +162,7 @@ You can move an existing build over to build-tickets at any point:
 - `/outside-review` uses your saved review models;
 - `/outside-review 6.2 sol xhigh, gemini 4 neon high` uses those models for this run only.
 
-**The first time** it asks which model or models should review.
+**The first time** it asks which models should review. It asks about the structural reviewer order when first needed.
 
 ### research-panel: several models research the same question
 
@@ -231,7 +232,8 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 **Start:**
 - `/rafpot-preferences` walks through everything;
 - `/rafpot-preferences show` prints what's saved;
-- `/rafpot-preferences review sol xhigh, neon high` changes one job directly.
+- `/rafpot-preferences review sol xhigh, neon high` changes ordinary reviewers.
+- `/rafpot-preferences structuralReview opus 5.5 high, fable 5.2 high, neon 4 high` saves the structural reviewer and ordered quota backups.
 
 ### rafpot-reload: pick up changed preferences or updated skills mid-run
 
@@ -263,6 +265,7 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 | navigator's sessions (the threads it opens for you) | Gemini 4 Neon High · Fable 5.2 High · GPT-6.2 Sol xHigh · Opus 5.5 High |
 | Build | Opus 5.5 High · Gemini 4 Neon High |
 | Review (one or more) | Sol 6.2 xHigh · Opus 5.5 High · Gemini 4 Neon High |
+| Structural reviewer, then quota backups | Opus 5.5 High → Fable 5.2 High → Gemini 4 Neon High |
 | Design | Opus 5.5 High · Fable 5.2 High · Gemini 4 Neon High |
 | Research (one or more) | Opus 5.5 High · Sol 6.2 High · Terra 6.1 xHigh · Gemini 4 Neon High |
 | Research orchestrator, when you start a panel | Fable 5.2 High · Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
@@ -278,6 +281,7 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
   /research-panel lead opus 5.5 high, models sol 6.2 xhigh, neon 4 high: why is PDF reading slow?
   ```
 - **Your thread's own model:** a skill can't switch the model of the thread you run it in. navigator and build-tickets each compare it with their own orchestrator choice. If they differ, navigator stops before starting anything: switch the thread's model and say **resume**, or just say **resume** to carry on. build-tickets shows a clear warning and carries on.
+- **Structural review** runs one model at a time. Only a quota or rate limit advances to the next approved model. Exhausting the list leaves affected work on hold.
 - **Unavailable models:** if a chosen model isn't available, the skill stops and tells you. It never quietly swaps in another model.
 
 **The setup I use:**

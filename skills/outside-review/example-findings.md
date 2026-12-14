@@ -9,7 +9,13 @@ Reviewer: gpt-6.2-sol, 3 March 2026. Reviewed: 1a2b3c4...9f8e7d6.
 
 ## Summary
 
-Invite redemption, the waitlist and the admin screens look sound. I found **1 P1 and 1 P2**. The P1 matters most: an invite link can be redeemed twice when two people open it at the same moment, which takes the club past its member cap. The P2 is a missing test for the cap itself. All 412 tests, the type check, lint and the build pass.
+I found **1 structural blocker, 1 P1 and 1 P2**. The P1 matters most: an invite link can be redeemed twice when two people open it at the same moment, which takes the club past its member cap. The P2 is a missing test for the cap itself. All 412 tests, the type check, lint and the build pass.
+
+## Structural review
+
+**S-1 — the new default is no longer exercised.** The ticket makes the pending list the default. `tests/invites/open.ts:14` now clicks “All” in the common setup, so every test in `tests/invites/list.spec.ts:20–95` would still pass with an empty pending screen. Move the switch into the tests that need “All” and assert the pending rows directly after navigation in one test. This adds one explicit setup step for the alternate path and restores coverage without duplicating the suite.
+
+**Report only.** The untouched export screens each build the same column list. This work does not affect either copy.
 
 ## P1
 

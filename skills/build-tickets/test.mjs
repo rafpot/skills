@@ -229,17 +229,30 @@ function integration(dir) {
   const invoke = (...args) => JSON.parse(execFileSync(process.execPath, [batch, ...args], {
     cwd: dir, stdio: 'pipe', encoding: 'utf8',
   }));
-  const { run } = invoke('start');
+  const { run, startSha, reportsDir } = invoke('start');
   const call = (...args) => invoke(run, ...args);
   const add = (id, ...flags) => {
     commit(id);
-    return call('add', id, ...flags);
+    return call('add', id, '--routine', 'local change', ...flags);
   };
-  return { call, add, commit, git };
+  let seq = 0;
+  const report = (overrides = {}) => {
+    const { base, pending } = overrides.scope === 'ticket'
+      ? { base: git('merge-base', 'integration', 'HEAD'), pending: [] } : call('status');
+    const path = join(reportsDir, 'review-' + (++seq) + '.json');
+    writeFileSync(path, JSON.stringify({
+      run, scope: 'batch', base, head: git('rev-parse', 'HEAD'), tickets: pending.map(t => t.id),
+      reviewer: 'test-model high', round: 1, checked: ['shared table and caller'], summary: 'Single owner', holds: [],
+      ...overrides
+    }));
+    return path;
+  };
+  const pass = sha => call('pass', sha, report());
+  return { call, add, commit, git, pass, report, run, startSha };
 }
 
 await test('five staggered merges trigger verification, and only a pass on the pinned tip releases them', d => {
-  const { add, call, git, commit } = integration(d);
+  const { add, call, git, commit, pass } = integration(d);
   for (const id of ['1', '2', '3', '4']) {
     const state = add(id);
     assert.equal(state.next, 'collect');
@@ -259,7 +272,7 @@ await test('five staggered merges trigger verification, and only a pass on the p
   assert.throws(() => call('pass', revised), /differ from the checked commit/);
   git('restore', '--staged', 'change');
   rmSync(join(d, 'change'));
-  const passed = call('pass', revised);
+  const passed = pass(revised);
   assert.deepEqual(passed.lastVerified, ['1', '2', '3', '4', '5']);
   assert.deepEqual(passed.totals, { verifiedTickets: 5, batches: 1, visualOnly: 1, autoRepairedBatches: 0 });
   assert.deepEqual(call('status').pending, []);
@@ -268,30 +281,30 @@ await test('five staggered merges trigger verification, and only a pass on the p
 });
 
 await test('shared changes, waiting dependents and the final partial batch all trigger early verification', d => {
-  const { add, call, git } = integration(d);
+  const { add, call, git, pass } = integration(d);
   for (const flag of ['--shared', '--unblocks']) {
     const ready = add('ticket' + flag, flag);
     assert.equal(ready.next, 'verify');
-    call('pass', ready.checkSha);
+    pass(ready.checkSha);
   }
   add('last');
   const ready = call('check');
   assert.equal(ready.next, 'verify');
-  assert.equal(call('pass', ready.checkSha).totals.batches, 3);
+  assert.equal(pass(ready.checkSha).totals.batches, 3);
   assert.throws(() => call('check'), /no pending/);
   git('switch', '-c', 'unrelated');
   assert.throws(() => call('status'), /integration branch/);
 });
 
 await test('repair attempts stay in the same batch and escalate after three without closing tickets', d => {
-  const { add, call, commit } = integration(d);
+  const { add, call, commit, pass } = integration(d);
   add('a');
   const ready = add('b', '--unblocks');
   assert.throws(() => call('fail', 'unrelated'), /isolate/);
   assert.equal(call('fail', 'a').next, 'repair');
   assert.throws(() => call('pass', ready.checkSha), /stale/);
   commit('repair a');
-  const passed = call('pass', call('check').checkSha);
+  const passed = pass(call('check').checkSha);
   assert.equal(passed.totals.autoRepairedBatches, 1);
   assert.equal(passed.totals.verifiedTickets, 2);
   add('c', '--shared');
@@ -307,9 +320,164 @@ await test('repair attempts stay in the same batch and escalate after three with
   assert.equal(held.totals.verifiedTickets, 2);
   assert.throws(() => call('add', 'd'), /finish the current batch/);
   commit('investigated fix');
-  const result = call('pass', call('check').checkSha);
+  const result = pass(call('check').checkSha);
   assert.equal(result.totals.autoRepairedBatches, 1);
   assert.equal(result.totals.verifiedTickets, 3);
+});
+
+await test('require evidence for the right run, ticket set, checked range and reviewer, even on clean reports', d => {
+  const { add, call, report, startSha, commit } = integration(d);
+  const { checkSha } = add('one', '--unblocks');
+  assert.throws(() => call('pass', checkSha), /report/);
+  assert.throws(() => call('pass', checkSha, '--reuse'), /reuse/);
+  for (const change of [{ run: 'other' }, { scope: 'ticket' }, { tickets: ['two'] }, { tickets: [] },
+    { base: checkSha }, { head: startSha }, { checked: [] }, { reviewer: '' }, { round: 4 },
+    { summary: ' ' }, { holds: [{ ticket: 'two', reason: 'wrong ticket' }] }]) {
+    assert.throws(() => call('pass', checkSha, report(change)), /review/);
+  }
+  const old = report();
+  commit('fix');
+  const { checkSha: revised } = call('check');
+  assert.throws(() => call('pass', revised, old), /review/);
+  assert.equal(call('status').pending.length, 1);
+  assert.deepEqual(call('pass', revised, report()).lastVerified, ['one']);
+});
+
+await test('reuse a single pre-merge review only for the same work and baseline', d => {
+  const { add, call, commit, git, startSha, report, pass } = integration(d);
+  const ticket = { scope: 'ticket', tickets: ['a'], base: startSha };
+  const head = commit('a');
+  assert.throws(() => call('add', 'a'), /routine|review/);
+  assert.throws(() => call('add', 'a', '--review', report({ ...ticket, head: startSha })), /review/);
+  assert.throws(() => call('add', 'a', '--review', report({ ...ticket, holds: [{ ticket: 'a', reason: 'duplicate' }] })), /hold/);
+  call('add', 'a', '--shared', '--review', report(ticket));
+  const first = call('pass', head, '--reuse');
+  assert.deepEqual(first.lastVerified, ['a']);
+  assert.equal(first.startSha, startSha);
+  assert.equal(first.base, head);
+  git('switch', '-c', 'sibling', startSha);
+  commit('b');
+  const sibling = report({ scope: 'ticket', tickets: ['b'], base: startSha });
+  git('switch', 'integration');
+  git('-c', 'user.name=Builder', '-c', 'user.email=builder@example.org', 'merge', '--no-gpg-sign', 'sibling', '-m', 'merge');
+  const next = call('add', 'b', '--review', sibling, '--shared').checkSha;
+  assert.throws(() => call('pass', next, '--reuse'), /reuse/);
+  pass(next);
+  add('c');
+  const base = git('rev-parse', 'HEAD');
+  const last = commit('d');
+  call('add', 'd', '--review', report({ scope: 'ticket', tickets: ['d'], base }), '--shared');
+  assert.throws(() => call('pass', last, '--reuse'), /reuse/);
+  assert.deepEqual(pass(last).lastVerified, ['c', 'd']);
+});
+
+await test('a merge commit can reuse the reviewed tree, but a later edit requires a new report', d => {
+  const { call, commit, git, report, pass } = integration(d);
+  for (const id of ['a', 'b']) {
+    git('switch', '-c', id);
+    writeFileSync(join(d, id), 'component');
+    git('add', id);
+    commit('feature');
+    const path = report({ scope: 'ticket', tickets: [id] });
+    git('switch', 'integration');
+    git('-c', 'user.name=Builder', '-c', 'user.email=builder@example.org', 'merge', '--no-gpg-sign', '--no-ff', id, '-m', 'merge');
+    const { checkSha } = call('add', id, '--review', path, '--shared');
+    if (id === 'a') {
+      assert.deepEqual(call('pass', checkSha, '--reuse').lastVerified, [id]);
+    } else {
+      writeFileSync(join(d, id), 'updated');
+      git('add', id);
+      const revised = commit('conflict resolution');
+      call('check');
+      assert.throws(() => call('pass', revised, '--reuse'), /reuse/);
+      pass(revised);
+    }
+  }
+});
+
+await test('structural holds survive later batches, leave unrelated work free and need focused re-verification', d => {
+  const { add, call, commit, report, pass, startSha } = integration(d);
+  add('owner');
+  const { checkSha } = add('independent', '--unblocks');
+  const holds = [{ ticket: 'owner', reason: 'duplicate shared logic' }];
+  const split = call('pass', checkSha, report({ holds }));
+  assert.deepEqual(split.lastVerified, ['independent']);
+  assert.equal(split.totals.verifiedTickets, 1);
+  assert.equal(split.held[0].ticket, 'owner');
+  assert.throws(() => call('add', 'owner', '--routine', 'skip'), /already recorded/);
+  assert.throws(() => call('repair', 'owner'), /commit/);
+  pass(add('more', '--shared').checkSha);
+  assert.equal(call('status').held.length, 1);
+  const fix = commit('share logic');
+  assert.throws(() => call('repair', 'independent'), /held/);
+  assert.equal(call('repair', 'owner').checkSha, fix);
+  assert.throws(() => call('pass', fix, '--reuse'), /reuse/);
+  assert.throws(() => call('pass', fix, report()), /round/);
+  const done = call('pass', fix, report({ round: 2 }));
+  assert.deepEqual(done.lastVerified, ['owner']);
+  assert.equal(done.startSha, startSha);
+  assert.equal(done.totals.verifiedTickets, 3);
+  assert.deepEqual(done.held, []);
+});
+
+await test('review limits follow the held ticket and are separate from technical retries', d => {
+  const { add, call, commit, report } = integration(d);
+  const head = add('a', '--shared').checkSha;
+  const holds = [{ ticket: 'a', reason: 'still duplicated' }];
+  call('pass', head, report({ holds, round: 2 }));
+  const fix = commit('try consolidation');
+  call('repair', 'a');
+  const blocked = call('pass', fix, report({ holds, round: 3 }));
+  assert.deepEqual(blocked.repairs, []);
+  assert.deepEqual(blocked.lastVerified, []);
+  assert.equal(blocked.totals.verifiedTickets, 0);
+  assert.throws(() => call('repair', 'a'), /escalate/);
+  assert.equal(add('other').next, 'collect');
+});
+
+await test('a third-round ruling cannot release an unrelated hold or approve unverified code', d => {
+  const { call, add, commit, report } = integration(d);
+  add('first');
+  const head = add('second', '--shared').checkSha;
+  const holds = [
+    { ticket: 'first', reason: 'questioned split', round: 3 },
+    { ticket: 'second', reason: 'duplicate', round: 1 },
+  ];
+  assert.throws(() => call('pass', head, report({ round: 2, holds })), /round/);
+  call('pass', head, report({ round: 3, holds }));
+  const ruling = 'Advisor found separate pricing contracts in the spec, section 2';
+  assert.throws(() => call('adjudicate', 'first', head, ' '), /ruling/);
+  assert.throws(() => call('adjudicate', 'second', head, ruling), /third-round/);
+  const repair = commit('fix second');
+  assert.throws(() => call('adjudicate', 'first', head, ruling), /checked tip/);
+  call('repair', 'second');
+  const partial = call('pass', repair, report({ round: 2 }));
+  assert.deepEqual(partial.lastVerified, ['second']);
+  assert.deepEqual(call('adjudicate', 'first', repair, ruling).lastVerified, ['first']);
+  const state = call('status');
+  assert.equal(state.adjudications[0].ruling, ruling);
+  assert.deepEqual(state.held, []);
+  assert.equal(state.totals.verifiedTickets, 2);
+});
+
+await test('reloading a v1.9 batch keeps earlier completions and requires evidence for pending work', d => {
+  const { call, add, pass, run } = integration(d);
+  const base = add('old', '--shared').checkSha;
+  pass(base);
+  const head = add('pending', '--shared').checkSha;
+  const path = join(d, '.git', 'rafpot-build-tickets', run + '.json');
+  const state = JSON.parse(readFileSync(path));
+  delete state.startSha;
+  delete state.held;
+  delete state.verified[0].review;
+  delete state.pending[0].routine;
+  writeFileSync(path, JSON.stringify(state));
+  assert.equal(call('status').historyPartial, true);
+  assert.throws(() => call('pass', head), /report/);
+  const done = pass(head);
+  assert.equal(done.startSha, base);
+  assert.equal(done.totals.verifiedTickets, 2);
+  assert.equal(done.reviews.batchReports, 1);
 });
 
 console.log(`All ${passed} tests passed.`);

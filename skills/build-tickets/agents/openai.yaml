@@ -1,5 +1,5 @@
 interface:
   display_name: "Build Tickets"
-  short_description: "Build tickets in parallel with risk-based reviews and batch verification"
+  short_description: "Build tickets in parallel with structural review and batch checks"
 policy:
   allow_implicit_invocation: false

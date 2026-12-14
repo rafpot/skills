@@ -9,7 +9,7 @@
 //
 // Keys: buildTicketsOrchestrate, buildTicketsAdvisor, navigatorOrchestrate, navigatorSession,
 //       build, design, researchOrchestrate, researchOrchestrateAuto (one model each);
-//       review, research (a list of models);
+//       review, research (a list of models); structuralReview (ordered, quota fallback only);
 //       maxBuilders, maxSessions (a whole number from 1 to 5).
 // A model is {"provider": "<driverKind>", "model": "<model id>", "level": "<reasoning level>"}.
 //
@@ -35,7 +35,7 @@ import { join } from 'node:path';
 const VERSION = 1;
 const MODEL_KEYS = ['buildTicketsOrchestrate', 'buildTicketsAdvisor', 'navigatorOrchestrate', 'navigatorSession', 'build', 'design', 'researchOrchestrate', 'researchOrchestrateAuto'];
 const FROM_ORCHESTRATE = ['buildTicketsOrchestrate', 'navigatorOrchestrate']; // carry over a 1.0–1.3 `orchestrate`
-const LIST_KEYS = ['review', 'research'];
+const LIST_KEYS = ['review', 'research', 'structuralReview'];
 const NUMBER_KEYS = ['maxBuilders', 'maxSessions'];
 const KEYS = [...MODEL_KEYS, ...LIST_KEYS, ...NUMBER_KEYS];
 
@@ -53,6 +53,11 @@ const isList = (l) => Array.isArray(l) && l.length > 0 && l.every(isModel);
 const isCount = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
 function valid(key, value) {
   if (MODEL_KEYS.includes(key)) return isModel(value);
+  if (key === 'structuralReview') {
+    // A quota retry must advance to a distinct target. Preserve the user's order.
+    return isList(value) && new Set(value.map(({ provider, model, level }) =>
+      JSON.stringify([provider.trim(), model.trim(), level.trim()]))).size === value.length;
+  }
   if (LIST_KEYS.includes(key)) return isList(value);
   if (NUMBER_KEYS.includes(key)) return isCount(value);
   return false;
@@ -137,6 +142,7 @@ if (cmd === 'path') {
   try { value = JSON.parse(raw); } catch (e) { die(1, `the value isn't valid JSON: ${e.message}`); }
   if (!valid(key, value)) {
     const shape = MODEL_KEYS.includes(key) ? '{"provider","model","level"}'
+      : key === 'structuralReview' ? 'an ordered non-empty list of distinct {"provider","model","level"} targets'
       : LIST_KEYS.includes(key) ? 'a non-empty list of {"provider","model","level"}' : 'a whole number from 1 to 5';
     die(1, `${key} must be ${shape}`);
   }

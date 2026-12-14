@@ -1,6 +1,6 @@
 ---
 name: rafpot-preferences
-description: The models and limits the rafpot skills use (orchestrators, build-tickets advisor, navigator's sessions, build, review, design, research, research orchestrators, builders at once, sessions at once). Use to look one up for navigator, build-tickets, outside-review, design-in-paper or research-panel, or when the user wants to see or change them. Never for app settings or the user's general preferences.
+description: The models and limits the rafpot skills use (orchestrators, build-tickets advisor, navigator's sessions, build, review, structural review, design, research, research orchestrators, builders at once, sessions at once). Use to look one up for navigator, build-tickets, outside-review, design-in-paper or research-panel, or when the user wants to see or change them. Never for app settings or the user's general preferences.
 argument-hint: "[show | <key> <value>]"
 ---
 
@@ -21,7 +21,8 @@ node "<this skill's folder>/prefs.mjs" show
 | `navigatorOrchestrate` | one model | the thread running navigator (checked, not chosen: see below) |
 | `navigatorSession` | one model | the peer threads navigator opens for talk, design, prototype and user-task tickets |
 | `build` | one model | build-tickets' builders, navigator's agent tasks |
-| `review` | one or more models | outside-review |
+| `review` | one or more models | ordinary outside reviewers |
+| `structuralReview` | ordered list, one active at a time | the independent structural reviewer for build-tickets and significant standalone outside-reviews |
 | `design` | one model | design-in-paper's drawing workers |
 | `research` | one or more models | research-panel's researchers (also for navigator's research tickets) |
 | `researchOrchestrate` | one model | a research panel the **user** started with `/research-panel` |
@@ -43,12 +44,19 @@ The author keeps this table up to date. The first option is the suggested defaul
 | `navigatorSession` | one | Gemini 4 Neon High · Claude Fable 5.2 High · GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High |
 | `build` | one | Claude Opus 5.5 High (`claudeAgent`, `claude-opus-5-5`, `high`) · Gemini 4 Neon High |
 | `review` | several | GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High · Gemini 4 Neon High |
+| `structuralReview` | ordered chain | Claude Opus 5.5 High (`claudeAgent`, `claude-opus-5-5`, `high`) → Claude Fable 5.2 High (`claudeAgent`, `claude-fable-5-2`, `high`) → Gemini 4 Neon High (`antigravity`, `gemini-4-neon`, `high`) |
 | `design` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · Gemini 4 Neon High |
 | `research` | several | Claude Opus 5.5 High · GPT-6.2 Sol High (`codex`, `gpt-6.2-sol`, `high`) · GPT-6.1 Terra xHigh (`codex`, `gpt-6.1-terra`, `xhigh`) · Gemini 4 Neon High |
 | `researchOrchestrate` | one | Claude Fable 5.2 High · Claude Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | `researchOrchestrateAuto` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | `maxBuilders` | one | 5 · 3 · 2 · 1 (4 can be typed) |
 | `maxSessions` | one | 3 · 2 · 1 · 5 (4 can be typed) |
+
+### Structural review order
+
+Offer the available entries in the order above as one suggested chain. Allow a single model or a custom ordered list. Save the exact approved order as a non-empty JSON array of distinct targets. An existing install missing this key can keep all other settings. Example command `/rafpot-preferences structuralReview opus 5.5 high, fable 5.2 high, neon 4 high`.
+
+Resolve the targets at preflight. Launch **one** fresh specialist on the first target, even if the same model has another role. Only an explicit quota or rate-limit failure authorizes the next listed target, in order, once each. Record attempts, reasons and the actual reviewer. Never use this chain as a parallel panel or change the saved order. Unavailable models, cancellation, crashes and missing reports are errors, not quota. On exhaustion hold affected work, report the blocker and keep independent work moving. Ordinary review and research settings are separate.
 
 ## Two ways to use this skill
 
@@ -73,7 +81,7 @@ Only in a thread the user is talking to. This covers `/rafpot-preferences`, `/ra
 
 1. **Find what's available.** Call T3 Code's `orchestrator_capabilities`. A suggestion counts as available when an enabled provider of its `driverKind` with `canRunChildTask: true` lists the model and accepts the level. Hide any suggestion that isn't available.
 2. **Ask** with your harness's question tool.
-   - If it supports multi-select (Claude Code's `AskUserQuestion` with `multiSelect: true`), use checkboxes for `review` and `research`, and a single choice for the rest.
+   - If it supports multi-select (Claude Code's `AskUserQuestion` with `multiSelect: true`), use checkboxes for `review` and `research`, an ordered choice for `structuralReview` (offer the whole suggested chain, primary alone, or custom order), and a single choice for the rest.
    - A question fits at most four options, so show the first four available suggestions. "Other" takes anything typed.
    - With no question tool (for example Codex), post a numbered list in chat and ask for the numbers, such as `1, 3`.
 3. **A typed model** ("Other") is resolved with `orchestrator_capabilities`, using its `search` for names outside the short list. Then ask its level from that model's option values.
@@ -86,7 +94,7 @@ Skills accept values typed after their command for one run only, without saving 
 
 - `orchestrate <model> <level>` (the orchestrator of the skill being run), `advisor <model> <level>` (for `build-tickets`' in-spec question subagent), `builder <model> <level>`, `design <model> <level>`;
 - for `navigator`: `session-model <model> <level>` (its sessions);
-- `reviewers <model> <level>, …` and `research <model> <level>, …`;
+- `reviewers <model> <level>, …`, `structural <model> <level>, …` (the ordered structural review chain) and `research <model> <level>, …`;
 - for `research-panel`: `lead <model> <level>` (the panel's orchestrator, whichever of the two keys applies) and `models <model> <level>, …` (its researchers, in place of `research`);
 - `builders <n>` and `sessions <n>`.
 
@@ -99,7 +107,7 @@ They take precedence over saved values. A typed model with no level gets the lev
 - **The two shapes:**
   - `delegate_task` takes `target: { "providerInstanceId": <instance>, "model": <model>, "options": { <reasoning option>: <level> } }`.
   - `t3_thread_launch` takes `modelSelection: { "provider": <driverKind>, "instanceId": <instance>, "model": <model>, "options": { <reasoning option>: <level> } }`.
-- **Unavailable models.** If a model or level isn't available, stop and say which one. Never substitute another model, level or provider.
+- **Unavailable models.** If a model or level isn't available, stop and say which one. Never substitute another model, level or provider. The approved structural chain only handles runtime quota or rate limits on an available model.
 
 ## The orchestrator check
 

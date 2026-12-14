@@ -1,6 +1,6 @@
 # Review brief: <work> (#N)
 
-Written <date> for <N> independent reviewing model(s) (<model names>), each working alone. Find real problems in this batch, ranked P1 or P2
+Written <date> for <N> independent reviewing model(s) (<model names>), each working alone. Find real problems in this batch, ranked S, P1 or P2
 and optionally P3, and reply with your own Markdown file in the format at the end.
 
 ## 1. Context in brief
@@ -14,11 +14,11 @@ and optionally P3, and reply with your own Markdown file in the format at the en
 - **Conventions:** `AGENTS.md`, `CONTEXT.md`, ADRs <numbers>
 - **Worktree:** <absolute path>, branch <branch>
 
-**Standing decisions:** <project-wide facts a reviewer must not flag, e.g. development-only data.>
+**User and spec requirements.** <Cite each explicit requirement, approved retirement, deferral and applicable ADR. Preserve those constraints. List outstanding product questions separately.>
 
-**Decided in this batch** (a finding only if it breaks the spec or ticket):
+**Builder choices open to challenge.** <List approaches, trade-offs, reasons for new modes and rejected alternatives. Check each independently against existing implementations and siblings.>
 
-- <each decision, retirement, deferral, open question already with the user>
+**Reuse and ownership.** <What was searched, paths found, what is shared or intentionally separate, who owns each change, known consumers and any new shared patterns. Include the structural trigger assessment.>
 
 ## 2. What to review
 
@@ -39,6 +39,8 @@ git -C "<worktree>" diff <base>...HEAD -- . <exclusions for generated files and 
 
 1. <guarantee, race, limit or edge case, with the files involved>
 
+Also apply the structural checklist at <absolute STRUCTURE.md path>. Search independently beyond these suggestions. Verify the actual default path in tests, token roles where applicable and cumulative changes to responsibilities across siblings. Flag any missed specialist trigger.
+
 ## 4. Ground rules
 
 - **Read-only.** Don't edit, commit, push or comment on GitHub. Don't run deploys or anything that
@@ -51,6 +53,7 @@ git -C "<worktree>" diff <base>...HEAD -- . <exclusions for generated files and 
 
 Rank by what happens in practice, for the users named in section 1.
 
+- **S — structural blocker.** Demonstrate new or worsened structural harm. Include paths, overlapping owners or rules, impact, the smallest effective solution, its cost and why it pays off. Lost test coverage counts. Record unrelated inherited debt separately as report only.
 - **P1:** material. One of these holds: a real user would plausibly hit it in normal use, such as
   wrong behaviour, a broken guarantee from the spec or ticket, or behaviour changed from the
   reference without a decision; it loses or corrupts data; it lets someone do or see what they
@@ -61,9 +64,7 @@ Rank by what happens in practice, for the users named in section 1.
   (such as multi-megabyte text fields or contrived clock jumps), polish on a path that already fails
   safely, clarity, naming, small simplifications.
 
-Focus on the diff in section 2. Pre-existing defects in untouched code belong in P2 or P3 clearly
-marked out-of-scope, not P1 unless they break this batch, lose data, or open a security hole. A
-short list of material findings is the best result, and "nothing material" is a complete review.
+Start with the diff in section 2. Inspect the whole changed files and related implementations. Prior behavioural defects belong in P2 or P3 unless they block this work, lose data or open a security hole. On a clean review list the checks and evidence under “Checked and fine”.
 
 ## 6. Reply format
 
@@ -76,6 +77,11 @@ Reviewer: <model>, <date>. Reviewed: <base>...<HEAD sha>.
 
 ## Summary
 <3–5 sentences: verdict, count per severity, the most important issue.>
+
+## Structural review
+- <S-1, location, concrete harm, evidence, proposed change and cost/benefit>
+- <unchanged debt, report only>
+- <escalations and reasons, if any>
 
 ## P1
 ### P1-1 <short title>

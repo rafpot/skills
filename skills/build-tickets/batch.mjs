@@ -5,11 +5,14 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ticketEvidence, batchEvidence } from './review-evidence.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const usage = `node batch.mjs start
-node batch.mjs <run> add <ticket> [--shared] [--unblocks] [--visual]
-node batch.mjs <run> check | fail <ticket> | pass <checked-sha> | status`;
+node batch.mjs <run> add <ticket> (--routine <reason> | --review <report>) [--shared] [--unblocks] [--visual]
+node batch.mjs <run> check | fail <ticket> | repair <held-ticket>... | status
+node batch.mjs <run> pass <checked-sha> (<batch-report> | --reuse)
+node batch.mjs <run> adjudicate <held-ticket> <checked-sha> <ruling>`;
 
 function main([id, action, ...args]) {
   if (!id || id === '--help') return console.log(usage);
@@ -21,9 +24,18 @@ function main([id, action, ...args]) {
   const branch = git('branch', '--show-current');
   const head = git('rev-parse', 'HEAD');
   const state = start
-    ? { run, branch, base: head, verified: [], pending: [], repairs: [], checkSha: null }
+    ? { run, branch, startSha: head, base: head, verified: [], pending: [], repairs: [], checkSha: null }
     : JSON.parse(readFileSync(path, 'utf8'));
   if (!branch || branch !== state.branch) throw new Error('use the integration branch ' + state.branch);
+  // Runs opened by 1.9 have only the last technical baseline. Preserve
+  // completed batches and require a fresh batch report for pending tickets.
+  if (!state.startSha) {
+    state.startSha = state.base;
+    state.historyPartial = state.verified.length > 0;
+  }
+  state.held ??= [];
+  const reportsDir = join(dir, run);
+  if (action !== 'status') mkdirSync(reportsDir, { recursive: true, mode: 0o700 });
   const { verified, pending, repairs } = state;
   const previous = pending.at(-1)?.sha ?? state.base;
   const checking = state.checkSha || repairs.length;
@@ -34,14 +46,38 @@ function main([id, action, ...args]) {
 
   if (action === 'add') {
     const [ticket, ...flags] = args;
-    if (!ticket || flags.some(f => !['--shared', '--unblocks', '--visual'].includes(f))) throw new Error(usage);
+    if (!ticket) throw new Error(usage);
     if (checking) throw new Error('finish the current batch before merging more tickets');
     if (verified.some(b => b.tickets.some(t => t.id === ticket)) || pending.some(t => t.id === ticket))
       throw new Error('ticket already recorded');
     assertAdvance();
     if (head === previous) throw new Error('record each ticket immediately after its merge');
-    pending.push({ id: ticket, sha: head, visual: flags.includes('--visual') });
+    const evidence = ticketEvidence(flags, state, ticket, head, previous);
+    pending.push({ id: ticket, sha: head, visual: flags.includes('--visual'), ...evidence });
     if (pending.length >= 5 || flags.includes('--shared') || flags.includes('--unblocks')) state.checkSha = head;
+  } else if (action === 'adjudicate' && args.length === 3) {
+    // A documented escalation can overturn a finding on already checked code.
+    // It cannot approve a new patch or substitute for a missing review.
+    const [ticket, sha, ruling] = args;
+    const hold = state.held.find(h => h.ticket === ticket);
+    if (hold?.round !== 3 || !ruling.trim()) throw new Error('a third-round hold and ruling are required');
+    if (pending.length || sha !== state.base || sha !== head || git('status', '--porcelain', '--untracked-files=no'))
+      throw new Error('adjudicate only on the clean, technically checked tip');
+    state.held = state.held.filter(h => h.ticket !== ticket);
+    state.adjudications ??= [];
+    state.adjudications.push({ ticket, sha, ruling, hold });
+  } else if (action === 'repair' && args.length) {
+    // Repairs for technically green but structurally held work get their own
+    // verification boundary. Unrelated tickets can integrate in the interim.
+    if (pending.length) throw new Error('finish the current batch before integrating a structural repair');
+    if (new Set(args).size !== args.length || !args.every(id => state.held.some(h => h.ticket === id)))
+      throw new Error('repair requires distinct held ticket IDs');
+    if (state.held.some(h => args.includes(h.ticket) && h.round === 3))
+      throw new Error('review round limit reached, escalate the unresolved hold');
+    assertAdvance();
+    if (head === previous) throw new Error('commit the structural fix first');
+    for (const id of args) pending.push({ id, sha: head, structuralRepair: true });
+    state.checkSha = head;
   } else if (action === 'check' && !args.length) {
     // Flush a partial batch, or pin the new tip after a repair or steer.
     requirePending();
@@ -54,30 +90,41 @@ function main([id, action, ...args]) {
     if (repairs.length < 3) repairs.push(ticket);
     else state.escalated = true;
     state.checkSha = null;
-  } else if (action === 'pass' && args.length === 1) {
+  } else if (action === 'pass' && args.length >= 1 && args.length <= 2) {
     requirePending();
     const [checkedSha] = args;
     if (checkedSha !== state.checkSha || head !== state.checkSha)
       throw new Error('stale or missing verification. Pin the current tip with check and rerun checks');
     if (git('status', '--porcelain', '--untracked-files=no'))
       throw new Error('tracked files differ from the checked commit. Verify a clean integration checkout');
-    verified.push({ sha: head, tickets: pending, repairs, escalated: !!state.escalated });
+    const review = batchEvidence(args[1], state, head);
+    state.held = state.held.filter(h => !pending.some(t => t.id === h.ticket));
+    state.held.push(...review.holds.map(h => ({ ...h, sha: head })));
+    verified.push({ sha: head, tickets: pending, repairs, escalated: !!state.escalated,
+      review, reused: args[1] === '--reuse' });
     Object.assign(state, { base: head, pending: [], repairs: [], checkSha: null, escalated: false });
   } else if (!start && (action !== 'status' || args.length)) {
     throw new Error(usage);
   }
 
   if (action !== 'status') {
-    mkdirSync(dir, { recursive: true });
     const tmp = path + '.' + process.pid;
     writeFileSync(tmp, JSON.stringify(state) + '\n', { mode: 0o600 });
     renameSync(tmp, path);
   }
-  const tickets = verified.flatMap(b => b.tickets);
+  const released = t => !state.held.some(h => h.ticket === t.id);
+  const tickets = verified.flatMap(b => b.tickets).filter(t => !t.structuralRepair && released(t));
   console.log(JSON.stringify({
-    run, branch, base: state.base, pending: state.pending, checkSha: state.checkSha,
+    run, branch, startSha: state.startSha, historyPartial: !!state.historyPartial, reportsDir,
+    base: state.base, pending: state.pending, checkSha: state.checkSha, held: state.held,
     next: state.checkSha ? 'verify' : state.escalated ? 'escalate' : state.repairs.length ? 'repair' : 'collect',
-    repairs: state.repairs, lastVerified: verified.at(-1)?.tickets.map(t => t.id) ?? [],
+    repairs: state.repairs, adjudications: state.adjudications ?? [],
+    lastVerified: action === 'adjudicate' ? [args[0]] : verified.at(-1)?.tickets.filter(released).map(t => t.id) ?? [],
+    reviews: {
+      ticketReports: verified.flatMap(b => b.tickets).filter(t => t.review).length,
+      batchReports: verified.filter(b => b.review && !b.reused).length,
+      reused: verified.filter(b => b.reused).length,
+    },
     totals: {
       verifiedTickets: tickets.length, batches: verified.length,
       visualOnly: tickets.filter(t => t.visual).length,

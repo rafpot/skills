@@ -122,11 +122,26 @@ test('a 1.4.x file gains buildTicketsAdvisor without losing anything', (d) => {
   assert.deepEqual(saved, { ...v140, models: { ...v140.models, buildTicketsAdvisor: fableMed } });
 });
 
+test('structural review keeps a separate ordered quota fallback chain on upgrade', d => {
+  const fable = { provider: 'claudeAgent', model: 'claude-fable-5-2', level: 'high' };
+  const neon = { provider: 'antigravity', model: 'gemini-4-neon', level: 'high' };
+  const chain = [opus, fable, neon];
+  const old = { version: 1, models: { build: sol, review: [neon, opus] }, maxBuilders: 5 };
+  writeFileSync(join(d, 'preferences.json'), JSON.stringify(old));
+  assert.deepEqual(run(d, 'get', 'structuralReview').out.missing, ['structuralReview']);
+  const save = value => run(d, 'set', 'structuralReview', JSON.stringify(value)).code;
+  assert.equal(save([opus]), 0);
+  assert.equal(save(chain), 0);
+  for (const value of [opus, [], [opus, opus], [opus, { ...fable, level: '' }]]) assert.equal(save(value), 1);
+  assert.deepEqual(run(d, 'show').out, { ...old, models: { ...old.models, structuralReview: chain } });
+  assert.deepEqual(run(d, 'get', 'structuralReview').out.values.structuralReview, chain);
+});
+
 // Concurrent writers: every key must survive.
 const d = fresh();
 const writes = [
   ['buildTicketsOrchestrate', opus], ['buildTicketsAdvisor', opus], ['navigatorOrchestrate', sol], ['navigatorSession', opus], ['build', opus], ['design', opus], ['review', [sol, opus]],
-  ['research', [opus]], ['researchOrchestrate', opus], ['researchOrchestrateAuto', sol],
+  ['structuralReview', [opus, sol]], ['research', [opus]], ['researchOrchestrate', opus], ['researchOrchestrateAuto', sol],
   ['maxBuilders', 4], ['maxSessions', 2],
 ];
 await Promise.all(writes.map(([k, v]) => new Promise((res, rej) => {

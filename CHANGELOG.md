@@ -4,6 +4,12 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **build-tickets** verifies every five code merges, sooner for shared changes or waiting dependents, and at the end of each pass. Builders run focused checks. The orchestrator runs the full typecheck, repository guards and relevant suites per batch, then completes all checks and the build on the final commit. Explicit project requirements still apply.
+- **build-tickets** records merge commits locally, keeps tickets open until verification passes and routes regressions to the original builder for up to three automatic repairs. Runs of 10 or more code tickets report batches, repairs, visual-only exemptions and queue waits.
+- **Visual-only reviews** can skip outside review regardless of size after two self-reviews, targeted checks and rendered inspection. Missing evidence, behavioural changes, accessibility changes and shared UI changes require outside review.
+- **Local queue** keeps one heavy job at a time and allows a light check alongside it on capable machines even when another heavy job is waiting. Isolated single-worker browser specs use the light lane. Ordinary file and Git work bypasses the queue.
+- **progress-report** shows **Merged · awaiting verification** separately. **rafpot-reload** preserves pending batches and their run ID.
+
 ## 1.8.6 (2026-12-13)
 
 - **pick-design** and **design-in-paper** now require action on every submitted comment, note and pin, including older feedback and comments on approved designs. The viewer, **build-tickets** and **navigator** reflect the same rule. New choices and unseen flows return for review while settled choices stay approved.

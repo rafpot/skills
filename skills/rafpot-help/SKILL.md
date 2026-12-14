@@ -9,7 +9,7 @@ Print the table below verbatim. That is the entire reply—no intro, no extra li
 | Skill | Command | When to use it |
 |---|---|---|
 | **navigator** | `/navigator <idea \| map>` | Plan big, foggy work across parallel sessions. |
-| **build-tickets** | `/build-tickets` | Build planned tickets with parallel builders and reviews. |
+| **build-tickets** | `/build-tickets` | Build tickets in parallel with risk-based reviews and verification every five merges or sooner. |
 | **outside-review** | `/outside-review` | Get other models to review what this chat just built. |
 | **research-panel** | `/research-panel <question>` | Have several models research one question and merge the answer. |
 | **design-in-paper** | `/design-in-paper` *(or ask for designs)* | Draw screens, alternatives and complete journeys in Paper. |

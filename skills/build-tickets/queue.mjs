@@ -7,10 +7,11 @@
 //   node queue.mjs heavy [--label <name>] -- <cmd> [args...]
 //   node queue.mjs light [--label <name>] --sh "<shell command>"
 //   node queue.mjs status
+//   node queue.mjs stats --run <id>   (pass --run <id> on each light/heavy call)
 //
 // Lanes:
-//   heavy  full test suites, full builds, simulators, emulators, Docker (always 1 at a time)
-//   light  single test files, targeted unit tests, typecheck, lint (auto-sized 1-3 by CPU/RAM)
+//   heavy  full suites, whole-project typechecks, builds, simulators, Docker (always 1 at a time)
+//   light  isolated browser specs, focused tests, scoped typechecks and lint (1-3 by CPU/RAM)
 //
 // Auto-sizing (100% automatic; env vars exist only for tests):
 //   weak   <= 8 CPUs or <= 16 GB RAM  -> heavy=1, light=1, lightDuringHeavy=0
@@ -23,6 +24,7 @@ import {
   readFileSync, writeFileSync, renameSync, mkdirSync, rmdirSync,
   statSync, existsSync, appendFileSync,
 } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { cpus, totalmem, freemem, loadavg, homedir, tmpdir, platform } from 'node:os';
 import { join } from 'node:path';
@@ -206,9 +208,10 @@ function canAcquire(state, id, profile, health, waitedMs) {
     // On weak laptops, wait for active light jobs to drain; on mid/strong, allow at most lightDuringHeavy.
     if (activeLight > profile.lightDuringHeavy) return { ok: false, reason: 'waiting for light jobs to drain' };
   } else {
-    // Light lane: never cut ahead of a waiting heavy job (prevents starving heavy jobs).
-    if (ahead.some((w) => w.lane === 'heavy')) return { ok: false, reason: 'yielding to waiting heavy job' };
-    const maxLightNow = activeHeavy > 0 ? profile.lightDuringHeavy : profile.lightSlots;
+    // Reserve only the capacity that can coexist with a heavy job. A new light
+    // never delays an older heavy, even between two consecutive heavy jobs.
+    const sharing = activeHeavy > 0 || ahead.some((w) => w.lane === 'heavy');
+    const maxLightNow = sharing ? profile.lightDuringHeavy : profile.lightSlots;
     if (maxLightNow <= 0) return { ok: false, reason: 'heavy job owns the machine' };
     const lightAhead = ahead.filter((w) => w.lane === 'light').length;
     if (activeLight + lightAhead >= maxLightNow) return { ok: false, reason: 'light slots full' };
@@ -244,13 +247,45 @@ function readRecentHistory(limit = 20) {
   }
 }
 
+// History is shared by unrelated projects. Match the exact run across every
+// worktree, including failed checks, without loading old commands into memory.
+async function showStats(run) {
+  const waits = [];
+  if (existsSync(HISTORY_FILE)) {
+    const file = await open(HISTORY_FILE, 'r');
+    try {
+      for await (const line of file.readLines()) {
+        let row;
+        try { row = JSON.parse(line); } catch { continue; }
+        if (row?.run === run && Number.isFinite(row.waitMs) && row.waitMs >= 0) waits.push(row.waitMs);
+      }
+    } finally {
+      await file.close();
+    }
+  }
+  waits.sort((a, b) => a - b);
+  const jobs = waits.length;
+  const medianWaitMs = jobs ? (waits[Math.floor((jobs - 1) / 2)] + waits[Math.floor(jobs / 2)]) / 2 : null;
+  console.log(JSON.stringify({ run, jobs, medianWaitMs, maxWaitMs: waits.at(-1) ?? null }));
+}
+
+function runId(value) {
+  if (!value || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(value)) throw new Error('expected --run <id>');
+  return value;
+}
+
 function parseArgs(argv) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '-h' || cmd === '--help') return { mode: 'help' };
   if (cmd === 'status') return { mode: 'status' };
-  if (cmd !== 'light' && cmd !== 'heavy') {
-    throw new Error(`first argument must be "light", "heavy", or "status" (got "${cmd}")`);
+  if (cmd === 'stats') {
+    if (rest.length !== 2 || rest[0] !== '--run') throw new Error('usage: stats --run <id>');
+    return { mode: 'stats', run: runId(rest[1]) };
   }
+  if (cmd !== 'light' && cmd !== 'heavy') {
+    throw new Error(`expected light, heavy, status or stats (got "${cmd}")`);
+  }
+  let run;
   let label = '';
   let shellCmd = null;
   let cmdArgs = [];
@@ -259,6 +294,8 @@ function parseArgs(argv) {
     if (a === '--') {
       cmdArgs = rest.slice(i + 1);
       break;
+    } else if (a === '--run') {
+      run = runId(rest[++i]);
     } else if (a === '--label') {
       label = rest[++i] ?? '';
     } else if (a === '--sh' || a === '-c') {
@@ -277,6 +314,7 @@ function parseArgs(argv) {
   return {
     mode: 'run',
     lane: cmd,
+    run,
     label: label || displayCmd.slice(0, 80),
     shellCmd,
     cmdArgs,
@@ -348,7 +386,7 @@ async function runJob(parsed) {
   // Enqueue
   withLock(() => {
     const state = readState();
-    state.waiting.push({ id, pid: process.pid, lane: parsed.lane, label: parsed.label, enqueuedAt });
+    state.waiting.push({ id, pid: process.pid, run: parsed.run, lane: parsed.lane, label: parsed.label, enqueuedAt });
     writeState(state);
   });
 
@@ -367,6 +405,7 @@ async function runJob(parsed) {
         state.active.push({
           id,
           pid: process.pid,
+          run: parsed.run,
           lane: parsed.lane,
           label: parsed.label,
           enqueuedAt,
@@ -410,6 +449,7 @@ async function runJob(parsed) {
     cleanup();
     appendHistory({
       ts: new Date().toISOString(),
+      run: parsed.run,
       lane: parsed.lane,
       label: parsed.label,
       waitMs,
@@ -445,10 +485,12 @@ try {
   if (parsed.mode === 'help') {
     process.stdout.write(
       'usage:\n' +
-      '  node queue.mjs light|heavy [--label <name>] -- <cmd> [args...]\n' +
-      '  node queue.mjs light|heavy [--label <name>] --sh "<shell command>"\n' +
-      '  node queue.mjs status\n'
+      '  node queue.mjs light|heavy [--run <id>] [--label <name>] -- <cmd> [args...]\n' +
+      '  node queue.mjs light|heavy [--run <id>] [--label <name>] --sh "<shell command>"\n' +
+      '  node queue.mjs status\n  node queue.mjs stats --run <id>\n'
     );
+  } else if (parsed.mode === 'stats') {
+    await showStats(parsed.run);
   } else if (parsed.mode === 'status') {
     showStatus();
   } else {

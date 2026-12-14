@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Tests for queue.mjs. Zero dependencies: node test.mjs
+// Tests for the local queue and verification batches. Zero dependencies: node test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -36,6 +36,7 @@ function runAsync(dir, args, extraEnv = {}) {
     const p = spawn(process.execPath, [script, ...args], {
       env: baseEnv(dir, extraEnv),
       stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 6000,
     });
     let stdout = '';
     let stderr = '';
@@ -139,6 +140,41 @@ await test('weak laptop blocks light jobs while heavy runs; waiting heavy is not
   assert.deepEqual(events.map((e) => e.tag), ['h1', 'h2', 'l1'], `unexpected order: ${JSON.stringify(events)}`);
 });
 
+await test('a queued heavy leaves one light slot available on mid and strong machines', async (d) => {
+  // Keep both heavy jobs in place until the light command proves it got through.
+  for (const cpus of ['12', '18']) {
+    const env = { RAFPOT_QUEUE_CPUS: cpus, RAFPOT_QUEUE_MEM_GB: '64' };
+    const entry = { pid: process.pid, lane: 'heavy' };
+    writeFileSync(join(d, 'state.json'), JSON.stringify({
+      active: [{ ...entry, id: 'busy' }], waiting: [{ ...entry, id: 'next' }],
+    }));
+    const log = join(d, 'light-' + cpus);
+    const results = await Promise.all(['a', 'b'].map(tag =>
+      runAsync(d, ['light', '--', ...timedJob(log, tag, 180)], env)));
+    assert.deepEqual(results.map(r => r.code), [0, 0]);
+    const [first, second] = parseEvents(log);
+    assert.ok(first.e <= second.s, 'only one light may run alongside a heavy');
+    const state = JSON.parse(runSync(d, ['status'], env).stdout);
+    assert.deepEqual(state.waiting.map(w => w.id), ['next']);
+  }
+});
+
+await test('wait statistics use the full run across lanes, excluding concurrent runs and legacy jobs', async (d) => {
+  const rows = Array.from({ length: 20 }, (_, i) => ({
+    run: 'red', lane: i % 2 ? 'light' : 'heavy', waitMs: i * 5,
+  }));
+  rows.push({ run: 'blue', waitMs: 5000 }, { waitMs: 666 }, { run: 'red', waitMs: null });
+  writeFileSync(join(d, 'history.jsonl'), rows.map(x => JSON.stringify(x)).join('\n') + '\nbroken\n');
+  const stats = run => JSON.parse(runSync(d, ['stats', '--run', run]).stdout);
+  assert.deepEqual(stats('red'), { run: 'red', jobs: 20, medianWaitMs: 47.5, maxWaitMs: 95 });
+  assert.deepEqual(stats('empty'), { run: 'empty', jobs: 0, medianWaitMs: null, maxWaitMs: null });
+  assert.equal(runSync(d, ['stats']).code, 1);
+  assert.equal(runSync(d, ['heavy', '--run', 'green', '--label', 'unit', '--sh', 'echo ok']).code, 0);
+  const event = JSON.parse(runSync(d, ['status']).stdout).recent.at(-1);
+  assert.equal(event.run, 'green');
+  assert.deepEqual(stats('green'), { run: 'green', jobs: 1, medianWaitMs: event.waitMs, maxWaitMs: event.waitMs });
+});
+
 await test('reaps dead PIDs left behind by crashed builders', async (d) => {
   writeFileSync(join(d, 'state.json'), JSON.stringify({
     active: [{ id: 'dead-1', pid: 999999, lane: 'heavy', label: 'crashed', startedAt: Date.now() - 5000 }],
@@ -176,6 +212,104 @@ await test('propagates non-zero exit codes, supports --sh, and records history',
   assert.equal(status.recent.length, 2);
   assert.equal(status.recent[0].exitCode, 42);
   assert.equal(status.recent[1].label, 'shell-pipe');
+});
+
+// Use disposable integration branches with real commits. These tests never
+// depend on the maintainer's identity, signing settings, checkout or queue.
+function integration(dir) {
+  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString().trim();
+  const commit = message => {
+    git('-c', 'user.name=Builder', '-c', 'user.email=builder@example.org', 'commit',
+      '--no-gpg-sign', '--allow-empty', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-b', 'integration');
+  commit('start');
+  const batch = join(dirname(script), 'batch.mjs');
+  const invoke = (...args) => JSON.parse(execFileSync(process.execPath, [batch, ...args], {
+    cwd: dir, stdio: 'pipe', encoding: 'utf8',
+  }));
+  const { run } = invoke('start');
+  const call = (...args) => invoke(run, ...args);
+  const add = (id, ...flags) => {
+    commit(id);
+    return call('add', id, ...flags);
+  };
+  return { call, add, commit, git };
+}
+
+await test('five staggered merges trigger verification, and only a pass on the pinned tip releases them', d => {
+  const { add, call, git, commit } = integration(d);
+  for (const id of ['1', '2', '3', '4']) {
+    const state = add(id);
+    assert.equal(state.next, 'collect');
+    assert.equal(state.totals.verifiedTickets, 0);
+  }
+  assert.throws(() => call('pass', git('rev-parse', 'HEAD')), /missing verification/);
+  const ready = add('5', '--visual');
+  assert.equal(ready.next, 'verify');
+  assert.equal(ready.pending.length, 5);
+  assert.throws(() => call('add', '6'), /finish the current batch/);
+  const revised = commit('integrated steer');
+  assert.throws(() => call('pass', ready.checkSha), /stale/);
+  assert.throws(() => call('pass', revised), /stale/);
+  assert.equal(call('check').checkSha, revised);
+  writeFileSync(join(d, 'change'), 'unverified');
+  git('add', 'change');
+  assert.throws(() => call('pass', revised), /differ from the checked commit/);
+  git('restore', '--staged', 'change');
+  rmSync(join(d, 'change'));
+  const passed = call('pass', revised);
+  assert.deepEqual(passed.lastVerified, ['1', '2', '3', '4', '5']);
+  assert.deepEqual(passed.totals, { verifiedTickets: 5, batches: 1, visualOnly: 1, autoRepairedBatches: 0 });
+  assert.deepEqual(call('status').pending, []);
+  assert.throws(() => call('add', '3'), /already recorded/);
+  assert.equal(git('status', '--porcelain'), '');
+});
+
+await test('shared changes, waiting dependents and the final partial batch all trigger early verification', d => {
+  const { add, call, git } = integration(d);
+  for (const flag of ['--shared', '--unblocks']) {
+    const ready = add('ticket' + flag, flag);
+    assert.equal(ready.next, 'verify');
+    call('pass', ready.checkSha);
+  }
+  add('last');
+  const ready = call('check');
+  assert.equal(ready.next, 'verify');
+  assert.equal(call('pass', ready.checkSha).totals.batches, 3);
+  assert.throws(() => call('check'), /no pending/);
+  git('switch', '-c', 'unrelated');
+  assert.throws(() => call('status'), /integration branch/);
+});
+
+await test('repair attempts stay in the same batch and escalate after three without closing tickets', d => {
+  const { add, call, commit } = integration(d);
+  add('a');
+  const ready = add('b', '--unblocks');
+  assert.throws(() => call('fail', 'unrelated'), /isolate/);
+  assert.equal(call('fail', 'a').next, 'repair');
+  assert.throws(() => call('pass', ready.checkSha), /stale/);
+  commit('repair a');
+  const passed = call('pass', call('check').checkSha);
+  assert.equal(passed.totals.autoRepairedBatches, 1);
+  assert.equal(passed.totals.verifiedTickets, 2);
+  add('c', '--shared');
+  for (let i = 1; i <= 3; i++) {
+    const attempt = call('fail', 'c');
+    assert.equal(attempt.next, 'repair');
+    assert.equal(attempt.repairs.length, i);
+    commit('try ' + i);
+    call('check');
+  }
+  const held = call('fail', 'c');
+  assert.equal(held.next, 'escalate');
+  assert.equal(held.totals.verifiedTickets, 2);
+  assert.throws(() => call('add', 'd'), /finish the current batch/);
+  commit('investigated fix');
+  const result = call('pass', call('check').checkSha);
+  assert.equal(result.totals.autoRepairedBatches, 1);
+  assert.equal(result.totals.verifiedTickets, 3);
 });
 
 console.log(`All ${passed} tests passed.`);

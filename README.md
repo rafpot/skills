@@ -112,10 +112,15 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 
 ▶ [Watch the 2:39 video](https://player.mediadelivery.net/play/826626/195494c6-21d7-4043-9843-275a2a74da8b)
 
-**What it does.** It builds a planned ticket graph with parallel builders (1–5 at once, your choice), always respecting "Blocked by" and keeping scope frozen so runs don't snowball into infinite follow-up tickets:
-- **Code tickets.** Each builder works in its own worktree, builds test-first with `tdd`, runs only targeted checks through a built-in machine-adaptive queue (`queue.mjs`, 100% automatic so parallel builders never overload your laptop's CPU/RAM), commits, and reviews its own code with `code-review` (two parallel subagents). Outside reviews follow a **3-tier ladder** classified at preflight: `trivial` tickets (copy/CSS/docs/config) finish after self-review with a diff tripwire if the change grows; `standard` tickets get 1 round-robin outside reviewer; `high-risk` tickets (auth, data/schema, deletion, payments, sync, core logic) get all saved reviewers (with a 3-round cap and clean quota fallback). Builders never ask you anything and never file issues.
-- **Frozen scope, automatic finish pass & clean follow-up tables.** At preflight it pins the exact ticket IDs for the run (flagging any un-sliced umbrella epics up front and skipping `follow-up` issues unless requested). Immaterial noise is dropped (`Leave`, never ticketed); genuine P1s and missing glue admit immediately behind a bounded cap; and once all pinned tickets merge, an automatic **finish pass** fixes small, evidence-backed spec/invariant defects inside this feature (capped at `min(8, ceil(pinned / 5))`, with Tier 2 or undecided-policy items held for your call). Everything else is parked in `follow-up` and summarized at the end in scannable Markdown tables (**Added & built automatically**, **Held for your call**, **Nice to have later**, **Follow-up backlog**).
-- **Merging & decisions.** Finished branches are merged in batches (with explicit worktree cleanup and verification, and the full suite run once on the integration branch). Minor in-spec questions and steers go to the **advisor** subagent (`buildTicketsAdvisor`); only true spec-drift decisions pause dependent tickets while independent work keeps moving overnight.
+**What it does.** One orchestrator runs 1–5 parallel builders and respects ticket dependencies. It assigns required checks before anyone starts, including any checks your project explicitly requires per ticket or before a push.
+
+- **Builders** work test-first in separate worktrees. They run targeted tests, lint changed files and get two self-reviews. Standard work gets one outside reviewer, rotated across your saved models. High-risk changes get all your saved reviewers. Outside review has a three-round cap. Small routine changes can finish after self-review. Builders report discoveries to the orchestrator, which owns ticket decisions.
+- **Visual-only changes** can qualify for self-review at any size. The builder must inspect the rendered design, including relevant screen sizes and appearance modes. Missing evidence triggers outside review and a visible warning. Changes to behaviour, accessibility or shared components always get outside review.
+- **Verification** runs on the integration branch after five code tickets merge, sooner for shared changes or waiting dependents, and for any remainder. Each batch gets a full typecheck, repository-wide guards and all relevant suites. Tickets stay **Merged · awaiting verification** until checks pass. Then the orchestrator closes them and releases dependents. The final commit gets the complete suite and build.
+- **Failed checks** are traced to individual merges. The original builder gets up to three automatic repair attempts per batch before the orchestrator investigates. Independent work continues.
+- **Local queue.** File inspection, searches and ordinary Git work run directly. Isolated single-worker browser specs use the light lane. One heavy job runs at a time across projects. Capable machines keep a light slot available alongside it. Runs with at least 10 code tickets report batches, automatic repairs, visual exemptions and queue waits.
+- **Frozen scope, automatic finish pass & clean follow-up tables.** At preflight it pins the exact ticket IDs for the run (flagging any un-sliced umbrella epics up front and skipping `follow-up` issues unless requested). Immaterial noise is dropped (`Leave`, never ticketed); genuine P1s and missing glue admit immediately behind a bounded cap; and once all pinned tickets are verified, an automatic **finish pass** fixes small, evidence-backed spec/invariant defects inside this feature (capped at `min(8, ceil(pinned / 5))`, with Tier 2 or undecided-policy items held for your call). Everything else is parked in `follow-up` and summarized at the end in scannable Markdown tables (**Added & built automatically**, **Held for your call**, **Nice to have later**, **Follow-up backlog**).
+- **Merging & decisions.** The orchestrator records each merge and keeps the builder's worktree until verification passes. Minor in-spec questions and steers go to the **advisor** subagent (`buildTicketsAdvisor`); only true spec-drift decisions pause dependent tickets while independent work keeps moving overnight.
 - **Tickets labelled `paper`** are design tickets. A design worker draws them in Paper, you review screens or flows with pick-design, and the ticket is done once you've approved the design and the team has resolved all feedback. There's no code review for these.
 
 **Use it when** you have a spec and tickets with "Blocked by" links, as Matt's `to-spec` → `to-tickets` produce, as GitHub issues or local ticket files.
@@ -148,7 +153,7 @@ You can move an existing build over to build-tickets at any point:
 - **Sends it to reviewers.** One or more other models review it independently, each writing its own findings file in `docs/review/`.
 - **Acts on the findings.** It fixes material in-scope findings itself (capped at 3 rounds max), drops immaterial noise (`Leave`, never ticketed), declines already-tracked or invalid comments, separates real out-of-scope discoveries as `Follow-up`, and asks you only about genuine in-scope direction choices (`Steer`).
 
-**Use it when** you've just finished a feature or ticket in a chat and want an independent check before moving on. build-tickets already runs it for every code ticket.
+**Use it when** you've just finished a feature or ticket in a chat and want an independent check before moving on. `build-tickets` chooses outside reviewers by risk.
 
 **Don't use it for** reviewing code this chat didn't build. The brief depends on what this chat knows.
 
@@ -211,7 +216,7 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 
 ▶ [Watch the 1:41 video](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a)
 
-**What it does.** Shows the work this conversation is running as one bar: done, in progress, waiting for you, and not started.
+**What it does.** Shows the work in one bar with counts for done, in progress, waiting for you and not started. During a build, **Merged · awaiting verification** appears separately until the batch passes.
 
 **Use it when** a build or a map has been running for a while and you want the picture at a glance.
 
@@ -230,7 +235,7 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 
 ### rafpot-reload: pick up changed preferences or updated skills mid-run
 
-**What it does.** Re-reads your saved `rafpot-preferences` and/or the newest installed `SKILL.md` files for whichever rafpot skills are active in an already-running thread (`navigator`, `build-tickets`, `outside-review`, `research-panel`, `design-in-paper`, or a plain chat). It resolves updated helper scripts (like `queue.mjs`), fills any newly added preference key, switches this thread and idle peer sessions in place via `t3_thread_configure`, safely pauses running subagents/peers to switch their model and resume, steers running workers with updated rules or downstream models mid-flight, and adjusts concurrency limits for upcoming dispatches.
+**What it does.** Re-reads your saved `rafpot-preferences` and/or the newest installed `SKILL.md` files for whichever rafpot skills are active in an already-running thread (`navigator`, `build-tickets`, `outside-review`, `research-panel`, `design-in-paper`, or a plain chat). It resolves updated helper scripts (like `queue.mjs` and `batch.mjs`), fills any newly added preference key, switches this thread and idle peer sessions in place via `t3_thread_configure`, safely pauses running subagents/peers to switch their model and resume, steers running workers with updated rules or downstream models mid-flight, and adjusts concurrency limits for upcoming dispatches.
 
 **Start:** tell the thread you changed your preferences or updated your rafpot skills, or run `/rafpot-reload` (optionally naming a skill).
 

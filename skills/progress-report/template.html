@@ -9,7 +9,7 @@
   Colours come from the host's theme variables (T3 Code sets them), so the page follows light and dark
   by itself. The :where(html) block below only supplies fallbacks for hosts that don't set them; its
   zero specificity means any host value wins.
-  State is drawn by fill (solid, striped, outline, dashed) and kind by colour plus a label,
+  State is drawn by fill (solid, banded, striped, outline, dashed) and kind by colour plus a label,
   so neither is read from colour alone.
 -->
 <style>
@@ -33,6 +33,10 @@
   .bar { display: flex; gap: 2px; height: 14px; margin: 12px 0 10px; }
   .bar i { display: block; border-radius: 4px; min-width: 6px; box-sizing: border-box; }
   .s-done { background: var(--foreground); }
+  .s-verifying, .sq.verifying {
+    background: linear-gradient(var(--c, var(--foreground)) 0 32%, transparent 32% 68%, var(--c, var(--foreground)) 68%);
+    border: 1px solid var(--c, var(--foreground));
+  }
   .s-building { background: repeating-linear-gradient(135deg, var(--foreground) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1.5px var(--foreground); }
   .s-waiting { box-shadow: inset 0 0 0 1.5px var(--foreground); }
   .s-not-started { border: 1.5px dashed color-mix(in srgb, var(--foreground) 40%, transparent); }
@@ -95,6 +99,7 @@ const DATA = /*__DATA__*/null;
 
 const STATES = [
   { id: 'done',        label: 'Done' },
+  { id: 'verifying',   label: 'Merged · awaiting verification' },
   { id: 'building',    label: 'In progress' },
   { id: 'waiting',     label: 'Waiting for you' },
   { id: 'not-started', label: 'Not started' },

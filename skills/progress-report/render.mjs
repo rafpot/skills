@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const STATES = ['done', 'building', 'waiting', 'not-started'];
+const STATES = ['done', 'verifying', 'building', 'waiting', 'not-started'];
 const MAX_KINDS = 6; // the theme has six chart colours; further kinds fold into "Other"
 
 const fail = (message) => { console.error('progress-report: ' + message); process.exit(1); };
@@ -41,7 +41,8 @@ const units = unit.endsWith('s') ? unit : unit + 's';
 
 // ---- where the tickets come from
 const normalState = (s) => {
-	const v = String(s).trim().toLowerCase().replace(/[_ ]+/g, '-');
+	const v = String(s).trim().toLowerCase().replace(/[_ ·]+/g, '-');
+	if (v === 'merged-awaiting-verification' || v === 'awaiting-verification') return 'verifying';
 	const alias = { 'in-progress': 'building', 'waiting-for-you': 'waiting', blocked: 'not-started', todo: 'not-started', open: 'not-started', resolved: 'done', closed: 'done' };
 	const state = alias[v] ?? v;
 	if (!STATES.includes(state)) fail(`unknown state "${s}". Use one of: ${STATES.join(', ')}.`);
@@ -68,7 +69,9 @@ function fromWayfinder(mapPath) {
 		const kind = (t.type.match(/^[A-Za-z]+/) || ['Ticket'])[0];
 		const needsUser = /HITL/i.test(t.type);
 		const free = t.blockedBy.every((b) => resolved.has(b));
-		const state = t.status.startsWith('resolved') ? 'done' : t.status.startsWith('claimed') ? 'building' : free && needsUser ? 'waiting' : 'not-started';
+		const state = t.status.startsWith('resolved') ? 'done'
+			: /^(verifying|merged[ ·-]+awaiting[ -]verification)/.test(t.status) ? 'verifying'
+			: t.status.startsWith('claimed') ? 'building' : free && needsUser ? 'waiting' : 'not-started';
 		return { name: t.name, kind: kind.charAt(0).toUpperCase() + kind.slice(1).toLowerCase(), state };
 	});
 }
@@ -119,10 +122,10 @@ const total = STATES.reduce((n, s) => n + counts[s], 0);
 
 // ---- the text bar, for a terminal with no page to show
 if (flags.text) {
-	const cell = { done: '█', building: '▒', waiting: '▓', 'not-started': '░' };
+	const cell = { done: '█', verifying: '▤', building: '▒', waiting: '▓', 'not-started': '░' };
 	console.log(STATES.map((s) => cell[s].repeat(counts[s])).join('') + `   ${counts.done}/${total} done`);
 	console.log('');
-	console.log('█ done · ▒ in progress · ▓ waiting for you · ░ not started');
+	console.log('█ done · ' + (counts.verifying ? '▤ Merged · awaiting verification · ' : '') + '▒ in progress · ▓ waiting for you · ░ not started');
 	if (flags.kinds) {
 		console.log('');
 		const kinds = [...new Set(tickets.map((t) => t.kind))];
@@ -150,12 +153,12 @@ mkdirSync(outDir, { recursive: true });
 const path = join(outDir, `progress-${Date.now()}.html`);
 writeFileSync(path, page);
 
-// A height for the frame at the 728px reply width. The bar alone is fixed; each kind adds a row,
+// A height at the 728px reply width. Allow for the longer verification legend. Each kind adds a row,
 // and a row past 27 squares wraps onto further lines.
-let height = 108;
+let height = 108 + (counts.verifying && STATES.filter(s => counts[s]).length >= 4 ? 24 : 0);
 if (flags.kinds) {
 	const kinds = [...new Set(tickets.map((t) => t.kind))];
 	const wrapped = kinds.reduce((n, k) => n + Math.max(0, Math.ceil(tickets.filter((t) => t.kind === k).length / 27) - 1), 0);
-	height = 108 + 227 + 55 * kinds.length + 21 * wrapped + (kinds.length > 4 ? 24 : 0);
+	height += 227 + 55 * kinds.length + 21 * wrapped + (kinds.length > 4 ? 24 : 0);
 }
 console.log(JSON.stringify({ path, height, counts, total }));

@@ -30,3 +30,5 @@ jobs:
         run: |
           node skills/progress-report/render.mjs --counts done=3,building=1,waiting=1,not-started=2 --text
           node skills/progress-report/render.mjs --counts done=3,building=1 | grep -q '"path"'
+          node skills/progress-report/render.mjs --counts done=2,verifying=3,building=1 --text | grep -q '2/6 done'
+          echo '[{"state":"Merged · awaiting verification"}]' | node skills/progress-report/render.mjs - --kinds | grep -q '"verifying":1'

@@ -31,7 +31,7 @@ git -C "<worktree>" diff <base>...HEAD -- . <exclusions for generated files and 
 | --- | --- |
 | `<sha>` | <summary> |
 
-**Checks at HEAD:** <each check and its result/count>
+**Checks at HEAD:** <checks run and their results. For build-tickets, distinguish targeted checks from pending batch checks.>
 
 <Any manual or deployed checks done, and what they showed.>
 
@@ -43,7 +43,7 @@ git -C "<worktree>" diff <base>...HEAD -- . <exclusions for generated files and 
 
 - **Read-only.** Don't edit, commit, push or comment on GitHub. Don't run deploys or anything that
   calls a live external service.
-- You may run <the repo's check, test, build and lint commands>, `git` and `gh issue view`.
+- You may run <permitted checks>, `git` and `gh issue view`. <When called from build-tickets, give the exact queue path and run ID for focused checks only. Read files and inspect diffs directly.>
 - Cite file and line for every code finding, and quote the plan, spec, ticket or reference file for
   every behaviour finding.
 

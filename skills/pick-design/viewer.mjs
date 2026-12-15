@@ -277,13 +277,13 @@ function layoutMode() {
   return 'focus';
 }
 function versionControls() {
-  if (!option().previous) return '';
+  if (!qNow().options.some((o) => o.previous)) return '';
   const versions = [
     ['before', 'Original', 'View the previous design'],
     ['current', 'Updated', 'View the new designs'],
     ['both', 'Compare', 'Compare the original with ' + option().label],
   ];
-  return '<div class="tool versions" role="group" aria-label="Design version">' +
+  return `<div class="tool versions" role="group" aria-label="Design version" ${option().previous ? '' : 'inert'}>` +
     versions.map(([id, label, hint]) =>
       `<button data-do="version:${id}" aria-pressed="${version === id}" title="${esc(hint)} (D)">${label}</button>`
     ).join('') + '</div>';
@@ -294,7 +294,8 @@ function renderHeading() {
   $('heading').innerHTML = `
     <div class="heading-copy"><div class="row wrap"><h1>${esc(q.title)}</h1>
       ${count > 1 ? '<span class="alternative-count">' + count + ' alternatives</span>' : ''}
-      ${q.changed && !option().previous ? '<span class="muted">Updated</span>' : ''}</div>
+      ${q.changed && q.options.some((o) => !o.previous)
+        ? `<span class="muted" ${option().previous ? 'inert' : ''}>Updated</span>` : ''}</div>
       ${q.context ? '<p class="context">' + esc(q.context) + '</p>' : ''}
     </div><div class="row tools">
     ${versionControls()}
@@ -330,8 +331,7 @@ function renderOptions() {
     $('options').replaceChildren();
     return;
   }
-  const o = option(),
-    rec = q.options.find((opt) => opt.recommended);
+  const rec = q.options.find((opt) => opt.recommended);
   const compared = q.options.length > 1;
   const focus = compared && layoutMode() === 'focus';
   const choicebar = focus
@@ -341,7 +341,11 @@ function renderOptions() {
         ${ib('previewNext', 'Preview next option', 'right', ']')}
       </div>${selectButton(index)}</div>`
     : '';
-  let detail = focus ? '<b>' + esc(o.label) + '</b>' + (o.cost ? ' · ' + esc(o.cost) : '') : '';
+  let detail = focus
+    ? q.options.map((o, i) =>
+        `<div class="tradeoff" aria-hidden="${i !== index}"><b>${esc(o.label)}</b>${o.cost ? ' · ' + esc(o.cost) : ''}</div>`
+      ).join('')
+    : '';
   if (reveal && rec)
     detail += `<div><strong>Recommended · ${esc(rec.label)}</strong> ${esc(rec.rationale || rec.cost)}</div>`;
   $('options').innerHTML = pin
@@ -381,7 +385,9 @@ function renderActions() {
     ${btn('notes', 'Feedback' + (count ? ' · ' + count : q.previousFeedback.length ? ' · Previous' : ''), 'note', 'C', notesOpen ? 'on' : '', 'aria-controls="notes" aria-expanded="' + notesOpen + '"')}
     ${ib('flag', a.flagged ? 'Remove flag' : 'Flag for later', 'flag', 'L', a.flagged)}
     ${rec ? ib('recommend', reveal ? 'Hide recommendation' : 'Reveal recommendation', 'star', 'M', reveal) : ''}
-    ${o.link ? `<a href="${esc(o.link)}" class="icon" target="_blank" title="Open in Paper" aria-label="Open in Paper" rel="noopener noreferrer">${icon('external')}</a>` : ''}
+    ${q.options.some((opt) => opt.link)
+      ? `<a ${o.link ? 'href="' + esc(o.link) + '"' : 'inert'} class="icon" target="_blank" title="Open in Paper" aria-label="Open in Paper" rel="noopener noreferrer">${icon('external')}</a>`
+      : ''}
     <span class="grow"></span>
     <div class="row navigation">${counter}
     ${btn('prev', 'Back', 'left', '', 'outline icon', route.back ? '' : 'disabled')}

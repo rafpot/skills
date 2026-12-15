@@ -4,6 +4,56 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 
+async function testPreviewAlignment(browser, startServer, example) {
+  const file = path.join(example, 'alignment.json');
+  const options = [
+    { id: 'A', label: 'Rows', image: 'shots/q1-a.png', cost: 'Short caption.' },
+    { id: 'B', label: 'Cards', image: 'shots/q1-b.png', cost: 'Each item now has its own area. '.repeat(6) },
+    { id: 'C', label: 'Sidebar', image: 'shots/q1-c.png' },
+  ];
+  const updated = { ...options[0], previous: { image: 'shots/q2-a.png' }, link: 'https://example.org/' };
+  const questions = [
+    { id: 'items', title: 'Items', options },
+    { id: 'mixed', title: 'Updated items', options: [updated, options[1]] },
+  ];
+  fs.writeFileSync(file, JSON.stringify({ title: 'Alignment', questions }));
+  fs.writeFileSync(path.join(example, 'layout.json'), JSON.stringify({ layout: 'focus', sidebar: true, sync: true }));
+  const session = await startServer(file, ['--fresh']);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const bounds = (label) => page.locator('#canvas:not([aria-busy]) img[alt="' + label + '"]').boundingBox();
+  try {
+    await page.goto(session.url + '#q=1');
+    await page.waitForSelector('#canvas:not([aria-busy]) .frame img');
+    await page.keyboard.press('a');
+    for (const [width, height] of [[1920, 1320], [1100, 730], [390, 760], [310, 760]]) {
+      await page.setViewportSize({ width, height });
+      await page.keyboard.press('1');
+      const first = await bounds('Rows');
+      assert.ok(first?.height > 0);
+      assert.doesNotMatch(await page.locator('.detail').innerText(), /Each item/);
+      await page.locator('[data-do="preview:1"]').click();
+      assert.deepEqual(await bounds('Cards'), first, 'A wrapped caption moved or resized the design');
+      assert.match(await page.locator('.detail').innerText(), /Each item/);
+      await page.keyboard.press(']');
+      assert.deepEqual(await bounds('Sidebar'), first, 'An option without a caption moved the design');
+      await page.keyboard.press('1');
+      assert.deepEqual(await bounds('Rows'), first, 'Returning to the first option moved the design');
+    }
+    await page.keyboard.press('ArrowRight');
+    const revised = await bounds('Rows');
+    assert.ok(await page.locator('.versions').isVisible());
+    assert.ok(await page.locator('#actions a').isVisible());
+    await page.keyboard.press('2');
+    assert.deepEqual(await bounds('Cards'), revised, 'Optional controls moved the design');
+    assert.equal(await page.getByRole('group', { name: 'Design version' }).count(), 0);
+    assert.equal(await page.getByRole('link', { name: 'Open in Paper' }).count(), 0);
+  } finally {
+    await page.close();
+    session.child.kill();
+  }
+}
+
 async function testSelection(browser, startServer, example) {
   // Exercise three alternatives that all revise the same original, plus a single screen.
   const deck = JSON.parse(fs.readFileSync(path.join(example, 'flow.json'), 'utf8'));
@@ -337,6 +387,8 @@ export async function testViewer(startServer, example) {
       console.log('Navigation and image continuity passed in ' + engine);
       await testFeedback(browser, startServer, example);
       console.log('Feedback, pin navigation and panel motion passed in ' + engine);
+      await testPreviewAlignment(browser, startServer, example);
+      console.log('Preview alignment passed in ' + engine);
       await testSelection(browser, startServer, example);
       console.log('Previews, version controls and reversible selections passed in ' + engine);
       for (const name of ['flow', 'deck']) {

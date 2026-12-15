@@ -117,6 +117,8 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size;
   background: radial-gradient(var(--dot) .8px,transparent 1px) 0 0/16px 16px,var(--stage); overflow: auto }
 #heading { padding: 18px 22px 8px; gap: 14px; flex-wrap: wrap }
+/* Reserve the same space for optional controls across all alternatives. */
+#heading [inert], #actions [inert] { visibility: hidden }
 #heading .heading-copy { flex: 1 1 290px; min-width: 0 }
 .context { margin-top: 4px; color: var(--muted); max-width: 80ch; font-size: 12.5px }
 .alternative-count { color: var(--muted); font-size: 12px; font-weight: 550; border-left: 1px solid var(--edge); padding-left: 9px }
@@ -186,7 +188,10 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 .preview-controls .select-option { min-height: 38px; background: var(--bg); box-shadow: 0 0 0 1px var(--line) }
 .choicebar button.icon { min-width: 24px; padding: 0 }
 .choicebar svg { width: 15px; height: 15px }
-.detail { text-align: center; max-width: 80ch; font-size: 12px; color: var(--muted) }
+.detail { display: grid; text-align: center; width: min(100%, 80ch); overflow-wrap: anywhere; font-size: 12px; color: var(--muted) }
+/* The tallest caption sets the row height at every window width, even while hidden. */
+.tradeoff { grid-area: 1 / 1 }
+.tradeoff[aria-hidden=true] { visibility: hidden }
 .detail strong { color: var(--accent) }
 #actions { padding: 11px 16px; border-top: 1px solid var(--line); background: var(--bg); gap: 5px; flex-wrap: wrap }
 #actions button, #actions a { min-height: 34px }
@@ -307,6 +312,7 @@ dialog h3 { margin: 16px 0 9px }
   #actions [data-do="approve"] span, #actions .count svg { display: none }
   #options { padding-inline: 8px }
   .preview-controls { gap: 6px; flex-wrap: wrap }
+  .preview-controls .select-option { min-width: 8.25em }
   .preview-controls .select-option kbd { display: none }
   .choicebar { max-width: 100%; gap: 2px }
   #actions { padding-inline: 6px; gap: 1px }

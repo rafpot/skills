@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **Pick Design** keeps matching frames aligned when you switch alternatives, even if a caption wraps or only some options have a previous version or Paper link. The fix applies to the Mac app and browser viewer.
+
 ## 1.11.0 (2026-12-14)
 
 - **rafpot-preferences** opens a local browser editor. Choose a model and reasoning level together, search or enter custom models, order backups, and preview recommendations before saving your personal defaults. The editor has keyboard-friendly menus and follows system appearance and reduced motion.

@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.11.1 (2026-12-15)
+
 - **Pick Design** keeps matching frames aligned when you switch alternatives, even if a caption wraps or only some options have a previous version or Paper link. The fix applies to the Mac app and browser viewer.
 
 ## 1.11.0 (2026-12-14)

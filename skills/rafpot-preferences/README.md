@@ -6,6 +6,7 @@ Run `/rafpot-preferences` in T3 Code to open the local browser editor with your 
 - Use **Next** to move through the sections. **⌘ Enter** or **Ctrl Enter** activates the main action, including Save on the last screen.
 - Open a reasoning menu and use the arrow keys or type the start of a level. **Enter** chooses it and **Escape** closes the menu.
 - **Use recommended** previews the library’s suggestions for the available models. The same action beside a role changes only that role.
+- **Workload limits** shows this machine’s profile. Use `/rafpot-preferences queueMode` to choose **Automatic** for up to two isolated heavy checks on strong hardware or **Conservative** for one on any machine. The change applies across projects to waiting and future checks as soon as you save. Active checks finish normally.
 - **Review & save** compares old and new settings. **Save preferences** sets your personal defaults for future runs on this device. Reopen `/rafpot-preferences` to change them. Closing the tab or choosing **Cancel** discards the draft.
 
 The recommendations shared with everyone are defined in [options.mjs](options.mjs). Updating them requires a library release. A release preserves each user’s saved preferences.

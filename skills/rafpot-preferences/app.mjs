@@ -45,6 +45,7 @@ const roleInfo = {
   research: ['Researchers', 'Each researcher investigates the same question independently.'],
   researchOrchestrate: ['Your panel lead', 'Combines findings when you start a research panel.'],
   researchOrchestrateAuto: ['Automatic panel lead', 'Combines findings when another skill starts a panel.'],
+  queueMode: ['Heavy checks', 'Applies across projects as soon as you save. Running checks finish normally.'],
   maxBuilders: ['Parallel builders', 'How many tickets can be built at once.'],
   maxSessions: ['Parallel sessions', 'How many sessions and workers Navigator can run at once.'],
 };
@@ -53,18 +54,20 @@ const sections = [
   ['Code review', 'review', ['review', 'structuralReview']],
   ['Navigator & design', 'navigate', ['navigatorOrchestrate', 'navigatorSession', 'design']],
   ['Research panel', 'research', ['research', 'researchOrchestrate', 'researchOrchestrateAuto']],
-  ['Workload limits', 'limits', ['maxBuilders', 'maxSessions']],
+  ['Workload limits', 'limits', ['queueMode', 'maxBuilders', 'maxSessions']],
   ['Review & save', 'summary', []],
 ];
 const multiple = key => ['review', 'research', 'structuralReview'].includes(key);
 const isCount = key => key === 'maxBuilders' || key === 'maxSessions';
+const isLimit = key => isCount(key) || key === 'queueMode';
+const modes = { auto: 'Automatic', conservative: 'Conservative' };
 const asList = value => value == null ? [] : [value].flat();
 const equal = (a, b) => {
-  if (!a || !b || typeof a === 'number') return a === b;
+  if (!a || !b || typeof a !== 'object') return a === b;
   return asList(a).length === asList(b).length && asList(a).every((m, i) => sameTarget(m, asList(b)[i]));
 };
 
-let keys, values, invalid, options, recommended, models, live, revision, draft, steps, last, backup;
+let keys, values, invalid, machine, options, recommended, models, live, revision, draft, steps, last, backup;
 let step = 0, returning = false, busy = false;
 const changed = key => !equal(draft[key], values[key]);
 const changes = () => keys.filter(changed);
@@ -115,7 +118,9 @@ async function finish(cancel) {
     $('shell').hidden = true;
     $('result').hidden = false;
     const title = cancel ? 'Setup cancelled' : result.saved.length ? 'Preferences saved' : 'Preferences confirmed';
-    const detail = cancel || !result.saved.length ? 'No settings were changed.' : 'These are your defaults for new runs on this device.';
+    const detail = cancel || !result.saved.length ? 'No settings were changed.'
+      : result.saved.includes('queueMode') ? 'Your new limit applies to waiting checks. Running checks will finish normally.'
+      : 'These are your defaults for new runs on this device.';
     $('result').innerHTML = `${icon(cancel ? 'close' : 'check')}<h1>${title}</h1><p>${detail} You can close this tab.</p>`;
     history.replaceState(null, '', '/');
   } catch (err) {
@@ -162,6 +167,17 @@ function modelRow(key, t, index, list) {
     </div>${unknown ? '<p class="notice">Outside this list · T3 will check availability before use.</p>' : ''}`;
 }
 
+function modeControl(value) {
+  const profile = machine ? `${levelName(machine.tier)} · ${machine.cpuCount} logical CPUs · ${machine.memGB} GB RAM` : '';
+  const help = value === 'conservative' ? 'Run one heavy check at a time.'
+    : !machine ? 'Use this computer’s capacity to set the limit.'
+    : machine.heavySlots === 2 ? 'Run up to two isolated checks together when CPU and memory allow.'
+    : 'This computer runs one heavy check at a time automatically.';
+  return `<div class="counts" role="group" aria-label="Heavy checks">${Object.entries(modes).map(([mode, text]) =>
+    button('mode:' + mode, text, '', `aria-pressed="${mode === value}"`)).join('')}</div>
+    <p class="capacity" aria-live="polite">${help}</p>${profile ? `<p class="hardware">${esc(profile)}</p>` : ''}`;
+}
+
 function role(key) {
   const [title, description] = roleInfo[key];
   const value = draft[key], rec = recommended[key];
@@ -169,14 +185,14 @@ function role(key) {
   const suggestion = !rec ? '' : equal(value, rec)
     ? `<span class="suggestion">${icon('sparkle')} Recommended</span>`
     : button('suggest:' + key, icon('sparkle') + 'Use recommended', 'suggestion quiet',
-      `title="${esc(isCount(key) ? rec : asList(rec).map(label).join(', '))}"`);
+      `title="${esc(key === 'queueMode' ? modes[rec] : isCount(key) ? rec : asList(rec).map(label).join(', '))}"`);
   const count = `<div class="counts" role="group" aria-label="${title}">${[1, 2, 3, 4, 5].map(n =>
     button('count:' + key + ':' + n, n, '', `aria-pressed="${n === value}"`)).join('')}</div>`;
   return `<div class="role" id="role-${key}">
       <div class="between"><h2>${title}</h2>${suggestion}</div>
       <p>${description}</p>
       ${invalid.includes(key) ? '<p class="notice">Your saved value is invalid. Check its replacement before saving.</p>' : ''}
-      ${isCount(key) ? count : list.length ? list.map((t, i) => modelRow(key, t, i, list)).join('') : modelRow(key, null, 0, [])}
+      ${key === 'queueMode' ? modeControl(value) : isCount(key) ? count : list.length ? list.map((t, i) => modelRow(key, t, i, list)).join('') : modelRow(key, null, 0, [])}
       ${multiple(key) && list.length ? button('model:' + key + ':' + list.length,
         icon('plus') + (key === 'structuralReview' ? 'Add backup' : key === 'review' ? 'Add reviewer' : 'Add researcher'), 'add quiet') : ''}
     </div>`;
@@ -185,6 +201,7 @@ function role(key) {
 function describe(value) {
   if (!value) return '<span>Not set</span>';
   if (typeof value === 'number') return String(value);
+  if (typeof value === 'string') return modes[value];
   return asList(value).map(t => `<span>${esc(known(t) ? label(t) : t.provider + ' / ' + label(t))}</span>`).join('');
 }
 
@@ -196,7 +213,7 @@ function summary() {
       <div class="summary-value">
         ${changed(key) && values[key] ? `<del>${describe(values[key])}</del>` : ''}
         ${describe(draft[key])}
-        ${!isCount(key) && asList(draft[key]).some(t => !known(t)?.levels.includes(t.level))
+        ${!isLimit(key) && asList(draft[key]).some(t => !known(t)?.levels.includes(t.level))
           ? '<small class="notice">Check availability in T3 before use</small>' : ''}
         ${changed(key) && values[key] ? button('restore:' + key, 'Restore saved', 'restore quiet', `aria-label="Restore saved ${roleInfo[key][0]}"`) : ''}
       </div></div>`).join('')}</div>`).join('');
@@ -214,14 +231,14 @@ function render(animate = false) {
   $('preset').innerHTML = icon('sparkle') + '<span>Use recommended<small>Preview Rafpot’s picks</small></span>' + icon('next');
   $('preset').disabled = !Object.keys(recommended).length;
   $('progress').innerHTML = `Step ${step + 1} of ${steps.length}<div class="segments">${steps.map((_, i) => `<i class="${i <= step ? 'on' : ''} ${i === step && animate ? 'current' : ''}"></i>`).join('')}</div>`;
-  $('content').classList.toggle('long', roles.some(multiple));
+  $('content').classList.toggle('long', roles.some(multiple) || roles.includes('queueMode'));
   const missing = keys.filter(key => !draft[key]);
   const sub = review ? (count ? `${count} ${count === 1 ? 'change' : 'changes'} to your preferences. Check your choices before saving.` : 'Your choices match your saved preferences.')
-    : roles.every(isCount) ? 'Set the maximum number of concurrent tasks.'
+    : roles.every(isLimit) ? 'Choose how much work can run at once.'
     : 'Choose a model and reasoning level for each role.';
   const undo = backup ? `<div class="undo between">Recommended choices applied.${button('undo', 'Undo')}</div>` : '';
   $('content').innerHTML = `<h1 id="title" tabindex="-1">${title}</h1><p class="intro">${sub}</p>
-    ${!live && !roles.every(isCount) ? '<p class="notice">Offline suggestions · T3 will check availability before use.</p>' : ''}
+    ${!live && !roles.every(isLimit) ? '<p class="notice">Offline suggestions · T3 will check availability before use.</p>' : ''}
     ${review ? undo + (missing.length ? `<p class="notice">Choose a model for ${missing.map(k => roleInfo[k][0]).join(', ')}.</p>` : '') + summary() : roles.map(role).join('')}`;
   const previous = step && !returning ? button('back', icon('back') + 'Back', 'quiet') : '';
   const status = review || previous ? '' : '<span class="status">' + icon('lock') + 'Saved locally after review</span>';
@@ -410,8 +427,9 @@ $('shell').onclick = event => {
       if (level !== current.level) selectTarget(key, i, { ...current, level }, target.dataset.action);
     });
   }
+  if (action === 'mode') put('queueMode', key, target.dataset.action);
   if (action === 'count') put(key, i, target.dataset.action);
-  if (action === 'suggest') put(key, recommended[key], isCount(key) ? `count:${key}:${recommended[key]}` : `model:${key}:0`);
+  if (action === 'suggest') put(key, recommended[key], key === 'queueMode' ? 'mode:auto' : isCount(key) ? `count:${key}:${recommended[key]}` : `model:${key}:0`);
   if (action === 'restore') put(key, values[key], 'edit:' + steps.findIndex(([, , group]) => group.includes(key)));
   if (['remove', 'up', 'down'].includes(action)) {
     const list = [...draft[key]];
@@ -429,7 +447,7 @@ document.addEventListener('keydown', event => {
 });
 
 async function start() {
-  ({ keys, values, invalid, models, live, revision } = await request('settings'));
+  ({ keys, values, invalid, machine, models, live, revision } = await request('settings'));
   options = suggestions(keys, models);
   recommended = recommendations(options);
   steps = sections.map(([name, glyph, group]) => [name, glyph, group.filter(k => keys.includes(k))])

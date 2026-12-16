@@ -42,7 +42,7 @@ function validate(changes, keys, models, saved) {
   const custom = [];
   for (const [key, value] of Object.entries(changes)) {
     if (!keys.includes(key)) throw new Error('Setting outside this session.');
-    if (typeof value === 'number') continue; // prefs.mjs validates counts and key shapes
+    if (key === 'queueMode' || typeof value === 'number') continue; // prefs.mjs validates counts and key shapes
     const list = [value].flat();
     for (const [i, t] of list.entries()) {
       if (t && list.slice(0, i).some(other => sameTarget(other, t))) throw new Error('Remove duplicate entries.');
@@ -69,6 +69,12 @@ export async function openEditor(args, allKeys, read) {
   }
   if (!keys.length) keys.push(...allKeys);
   const models = catalog(input);
+  let machine;
+  if (keys.includes('queueMode')) {
+    // A standalone editor can still change the mode without Build Tickets installed.
+    const policy = await import('../build-tickets/queue-policy.mjs').catch(() => null);
+    machine = policy?.machineProfile();
+  }
   const secret = token();
   let origin, finished = false, session = read(keys), revision, timer, closing, connection;
   function finish(result) {
@@ -113,7 +119,7 @@ export async function openEditor(args, allKeys, read) {
         revision = token();
         connection?.end('{"status":"replaced"}');
         const { values, invalid } = session;
-        return send(200, { keys, values, invalid, models, live: input !== undefined, revision });
+        return send(200, { keys, values, invalid, models, machine, live: input !== undefined, revision });
       }
       if (req.method !== 'POST' || !['/save', '/cancel', '/watch'].includes(req.url)) return send(404, { error: 'No such action.' });
       const payload = await body(req);

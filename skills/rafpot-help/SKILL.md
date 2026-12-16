@@ -9,13 +9,13 @@ Print the table below verbatim. That is the entire reply—no intro, no extra li
 | Skill | Command | When to use it |
 |---|---|---|
 | **navigator** | `/navigator <idea \| map>` | Plan big, foggy work across parallel sessions. |
-| **build-tickets** | `/build-tickets` | Coordinate parallel builders, check structure and verify every five merges or sooner. |
+| **build-tickets** | `/build-tickets` | Coordinate parallel builders, share local capacity and verify batches of up to five merges. |
 | **outside-review** | `/outside-review` | Review behaviour and structure, adding a specialist for significant changes. |
 | **research-panel** | `/research-panel <question>` | Have several models research one question and merge the answer. |
 | **design-in-paper** | `/design-in-paper` *(or ask for designs)* | Draw screens, alternatives and complete journeys in Paper. |
 | **pick-design** | *(runs with design-in-paper)* | Review screens in sidebar order, compare options, pin feedback or approve a flow. |
 | **progress-report** | `/progress-report` | Show how far along a build or map is as one bar. |
-| **rafpot-preferences** | `/rafpot-preferences` | Open the browser to choose models, reasoning, review order and limits. |
+| **rafpot-preferences** | `/rafpot-preferences` | Choose models, reasoning, review order and workload limits, including Conservative mode. |
 | **rafpot-reload** | `/rafpot-reload` *(or say you changed preferences / updated skills)* | Make a running thread pick up changed preferences or updated skills mid-run. |
 | **rafpot-update** | `/rafpot-update` | Update installed rafpot skills to the latest version. |
 | **rafpot-help** | `/rafpot-help` | Show this table of rafpot skills. |

@@ -1,6 +1,6 @@
 ---
 name: rafpot-preferences
-description: Open Rafpot Preferences in the browser to choose models, reasoning, reviewer order and concurrency limits for rafpot skills. Also handles read-only settings lookups for navigator, build-tickets, outside-review, design-in-paper and research-panel, and direct setting commands. Never for app settings or the user's general preferences.
+description: Open Rafpot Preferences in the browser to choose models, reasoning, reviewer order, workload limits and local queue mode for rafpot skills. Also handles read-only settings lookups for navigator, build-tickets, outside-review, design-in-paper and research-panel, and direct setting commands. Never for app settings or the user's general preferences.
 argument-hint: "[show | <key> [value]]"
 ---
 
@@ -27,6 +27,7 @@ node "<this skill's folder>/prefs.mjs" show
 | `research` | one or more models | research-panel's researchers (also for navigator's research tickets) |
 | `researchOrchestrate` | one model | a research panel the **user** started with `/research-panel` |
 | `researchOrchestrateAuto` | one model | a research panel a **thread** started by itself, including navigator's |
+| `queueMode` | `auto` or `conservative` | build-tickets heavy checks across projects on this machine |
 | `maxBuilders` | 1–5 | build-tickets: builders running at once |
 | `maxSessions` | 1–5 | navigator: sessions and workers running at once |
 
@@ -49,8 +50,15 @@ The table reflects the presets in [options.mjs](options.mjs). The editor suggest
 | `research` | several | Claude Opus 5.5 High · GPT-6.2 Sol High (`codex`, `gpt-6.2-sol`, `high`) · GPT-6.1 Terra xHigh (`codex`, `gpt-6.1-terra`, `xhigh`) · Gemini 4 Neon High |
 | `researchOrchestrate` | one | Claude Fable 5.2 High · Claude Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | `researchOrchestrateAuto` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · GPT-6.2 Astra High · Gemini 4 Neon High |
+| `queueMode` | one | Automatic (default) or Conservative |
 | `maxBuilders` | one | 1–5, default 5 |
 | `maxSessions` | one | 1–5, default 3 |
+
+### Workload limits
+
+`/rafpot-preferences queueMode` shows the machine profile and the heavy check limit. **Automatic** allows up to two isolated heavy checks when a strong machine has spare capacity. Smaller machines keep one. **Conservative** keeps one on any machine. Saving applies to waiting and future checks across projects. Let active jobs finish. Builder and session counts stay separate.
+
+Missing `queueMode` means Automatic without writing a file or opening setup. An unreadable setting warns and keeps the queue at one. For a direct request, use `node prefs.mjs set queueMode '"conservative"'` or `node prefs.mjs set queueMode '"auto"'`. Never save a mode during Lookup.
 
 ### Structural review order
 
@@ -79,13 +87,13 @@ Wait for the result before starting dependent work. After Save or Done, look up 
 Only a thread talking to the user opens an editor or saves settings. For interactive setup, open the browser directly. Skip the chat questionnaire and T3 question forms.
 
 - `/rafpot-preferences` opens all sections with saved choices loaded. `/rafpot-preferences <key>` opens just that setting.
-- For `/outside-review setup` pass `review structuralReview`. For `/build-tickets setup` pass `buildTicketsOrchestrate buildTicketsAdvisor build review structuralReview design maxBuilders`. When another skill needs missing or invalid settings, pass only those keys.
+- For `/outside-review setup` pass `review structuralReview`. For `/build-tickets setup` pass `buildTicketsOrchestrate buildTicketsAdvisor build review structuralReview design maxBuilders queueMode`. When another skill needs missing or invalid settings, pass only those keys.
 - `/rafpot-preferences show` stays read-only. Summarize `prefs.mjs show` and give the path from `prefs.mjs path`.
 - An explicit key **and** value, such as `/rafpot-preferences review sol xhigh, neon high`, remains a direct edit. Resolve names and supported levels with `orchestrator_capabilities` (use `search` when needed), check counts are integers from 1 to 5, then use `prefs.mjs set` once. For an ambiguous choice, open the focused editor.
 
 #### Launch and wait
 
-1. Get the current `orchestrator_capabilities`. Include all models with reasoning options on providers with `canRunChildTask: true`. If the list is truncated, search for missing saved or suggested models before opening. Retain the exact driver kind, model ID, reasoning values and default from `reasoningEffort`, `effort` or `thought_level`. Never send credentials or machine-specific instance IDs.
+1. For settings limited to counts or queue mode run `node "<this skill's folder>/prefs.mjs" edit <keys…>` without a catalog and continue at step 3. For models get the current `orchestrator_capabilities`. Include all models with reasoning options on providers with `canRunChildTask: true`. If the list is truncated, search for missing saved or suggested models before opening. Retain the exact driver kind, model ID, reasoning values and default from `reasoningEffort`, `effort` or `thought_level`. Never send credentials or machine-specific instance IDs.
 2. Start the command below with a long timeout. Replace the example rows with the actual catalog. Append any scoped keys after the dash and before the input redirection. Pass the JSON via standard input, or pass a temporary JSON file in place of `-`. The helper also understands the T3 `{"providers":[…]}` shape. No build or separate app install is needed.
 
 ```bash

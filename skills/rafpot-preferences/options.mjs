@@ -20,6 +20,7 @@ const choices = {
   research: 'opus sol terra:xhigh neon',
   researchOrchestrate: 'fable opus astra neon',
   researchOrchestrateAuto: 'opus fable astra neon',
+  queueMode: 'auto',
   maxBuilders: 5,
   maxSessions: 3,
 };
@@ -71,7 +72,7 @@ export function catalog(input) {
 export function suggestions(keys, models) {
   const result = {};
   for (const key of keys) {
-    if (typeof choices[key] === 'number') {
+    if (key === 'queueMode' || typeof choices[key] === 'number') {
       result[key] = choices[key];
       continue;
     }

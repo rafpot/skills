@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Tests for the local queue and verification batches. Zero dependencies: node test.mjs
 import assert from 'node:assert/strict';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
+import { nextHeavy, canPair } from './queue-policy.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +14,7 @@ const script = join(dirname(fileURLToPath(import.meta.url)), 'queue.mjs');
 const baseEnv = (dir, extra = {}) => ({
   ...process.env,
   RAFPOT_QUEUE_DIR: dir,
+  RAFPOT_PREFS_DIR: dir,
   RAFPOT_QUEUE_POLL_MS: '30',
   RAFPOT_QUEUE_NO_CAFFEINATE: '1',
   RAFPOT_QUEUE_LOAD: '1.0',
@@ -31,12 +35,12 @@ function runSync(dir, args, extraEnv = {}) {
   }
 }
 
-function runAsync(dir, args, extraEnv = {}) {
+function runAsync(dir, args, extraEnv = {}, cwd = dir) {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, [script, ...args], {
       env: baseEnv(dir, extraEnv),
       stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 6000,
+      cwd, timeout: 8000,
     });
     let stdout = '';
     let stderr = '';
@@ -83,12 +87,163 @@ await test('auto-sizes profiles for weak, mid, and strong laptops', async (d) =>
 
   const strong = JSON.parse(runSync(d, ['status'], { RAFPOT_QUEUE_CPUS: '16', RAFPOT_QUEUE_MEM_GB: '64' }).stdout).profile;
   assert.equal(strong.tier, 'strong');
-  assert.equal(strong.heavySlots, 1);
+  assert.equal(strong.heavySlots, 2);
   assert.equal(strong.lightSlots, 3);
   assert.equal(strong.lightDuringHeavy, 1);
+  for (const profile of [
+    { RAFPOT_QUEUE_CPUS: '15', RAFPOT_QUEUE_MEM_GB: 'unknown' },
+    { RAFPOT_QUEUE_CPUS: 'unknown', RAFPOT_QUEUE_MEM_GB: '64' },
+  ]) assert.equal(JSON.parse(runSync(d, ['status'], profile).stdout).profile.heavySlots, 1);
 });
 
-await test('heavy lane strictly serializes two concurrent jobs even on a strong machine', async (d) => {
+const strong = { RAFPOT_QUEUE_CPUS: '18', RAFPOT_QUEUE_MEM_GB: '128', RAFPOT_QUEUE_CPU_SPARE: '0.8' };
+const prefs = join(dirname(script), '..', 'rafpot-preferences', 'prefs.mjs');
+const setMode = (dir, mode) => execFileSync(process.execPath, [prefs, 'set', 'queueMode', JSON.stringify(mode)], { env: baseEnv(dir) });
+function workspace(dir, name) {
+  const root = join(dir, name);
+  execFileSync('git', ['init', '-q', root]);
+  return root;
+}
+
+await test('one integration jump, then a builder turn, including other projects and a cancelled reservation', () => {
+  const make = (workspace, project, priority = false) => ({ workspace, project, lane: 'heavy', isolated: true, priority });
+  const running = make('first', 'a');
+  const one = make('one', 'a'), two = make('two', 'b'), three = make('three', 'b');
+  const batch = make('batch', 'a', true), other = make('other', 'b', true);
+  one.label = 'batch-test';
+  assert.equal(nextHeavy([one, two, three], running).job, two);
+  assert.equal(nextHeavy([one, two]).job, one);
+  assert.equal(nextHeavy([one], running).job, one);
+  const jump = nextHeavy([one, batch, two, other], running);
+  assert.equal(jump.job, other);
+  assert.equal(jump.skipped, one);
+  jump.skipped.nextTurn = true;
+  assert.equal(nextHeavy([one, batch, two], running).job, one);
+  assert.equal(nextHeavy([batch, two], running).job, batch);
+  const old = { lane: 'heavy' };
+  assert.equal(nextHeavy([old, other], running).job, old);
+  assert.equal(nextHeavy([two, old, other], running).job, two);
+  assert.ok(!canPair(old, other) && !canPair(other, old));
+  assert.ok(!canPair(running, { ...other, workspace: running.workspace }));
+  assert.ok(!canPair(running, { isolated: true }));
+});
+
+await test('a steady stream of priority requests cannot keep jumping waiting builders', () => {
+  const builders = Array.from({ length: 20 }, (_, i) => ({ lane: 'heavy', id: i }));
+  const line = [...builders];
+  const enqueue = () => line.push({ lane: 'heavy', priority: true });
+  enqueue();
+  for (const builder of builders) {
+    const { job, skipped } = nextHeavy(line);
+    assert.ok(job.priority);
+    assert.equal(skipped, builder);
+    skipped.nextTurn = true;
+    line.splice(line.indexOf(job), 1);
+    enqueue();
+    assert.equal(nextHeavy(line).job, builder);
+    line.shift();
+  }
+});
+
+await test('strong profile admits a second isolated checkout plus one light job, tracking both overlaps', async d => {
+  const a = workspace(d, 'first'), b = workspace(d, 'second');
+  const log = join(d, 'times');
+  const heavy = ['heavy', '--isolated', '--run', 'trial'];
+  const results = await Promise.all([
+    runAsync(d, [...heavy, '--', ...timedJob(log, 'first', 550)], strong, a),
+    runAsync(d, [...heavy, '--priority', '--', ...timedJob(log, 'second', 550)], strong, b),
+    runAsync(d, ['light', '--', ...timedJob(log, 'light', 550)], strong),
+  ]);
+  assert.deepEqual(results.map(r => r.code), [0, 0, 0]);
+  const events = parseEvents(log);
+  assert.ok(Math.max(...events.map(e => e.s)) < Math.min(...events.map(e => e.e)));
+  const stats = JSON.parse(runSync(d, ['stats', '--run', 'trial']).stdout);
+  assert.deepEqual([stats.overlapped, stats.integration.jobs, stats.builder.jobs], [2, 1, 1]);
+  assert.equal(runSync(d, ['light', '--isolated', '--', 'echo']).code, 1);
+  assert.equal(runSync(d, ['light', '--priority', '--', 'echo']).code, 1);
+});
+
+await test('no second admission on weak or mid machines, under pressure, without readings, or in the same checkout', async d => {
+  const a = workspace(d, 'first'), b = workspace(d, 'second');
+  const log = join(d, 'times');
+  for (const extra of [
+    { RAFPOT_QUEUE_CPUS: '8' }, { RAFPOT_QUEUE_MEM_GB: '32' }, { RAFPOT_QUEUE_CPU_SPARE: '0.49' },
+    { RAFPOT_QUEUE_CPU_SPARE: 'unknown' }, { RAFPOT_QUEUE_MEM_PRESSURE: 'warning' },
+    { RAFPOT_QUEUE_LOAD: '99' }, { RAFPOT_QUEUE_LOAD: 'unknown' }, {},
+  ]) {
+    const env = { ...strong, RAFPOT_QUEUE_LOAD_BYPASS_MS: '0', ...extra };
+    const check = cwd => runAsync(d, ['heavy', '--isolated', '--', ...timedJob(log, 'check', 120)], env, cwd);
+    const results = await Promise.all([check(a), check(Object.keys(extra).length ? b : a)]);
+    assert.deepEqual(results.map(r => r.code), [0, 0]);
+    const [first, second] = parseEvents(log).slice(-2);
+    assert.ok(first.e <= second.s, JSON.stringify(extra));
+  }
+  writeFileSync(join(d, 'preferences.json'), '{');
+  const result = await runAsync(d, ['status'], strong);
+  assert.match(result.stderr, /Limiting heavy/);
+  assert.equal(JSON.parse(result.stdout).profile.heavySlots, 1);
+});
+
+await test('two helpers needing the same fixed port stay serial when either lacks isolation', async d => {
+  const listener = createServer().listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const { port } = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  const command = [process.execPath, '-e', `const server = require('node:net').createServer();
+    server.listen(${port}, '127.0.0.1', () => setTimeout(() => server.close(), 240));`];
+  const result = await Promise.all([
+    runAsync(d, ['heavy', '--', ...command], strong, workspace(d, 'first')),
+    runAsync(d, ['heavy', '--isolated', '--', ...command], strong, workspace(d, 'second')),
+  ]);
+  assert.deepEqual(result.map(r => r.code), [0, 0]);
+  assert.ok(parseEvents(join(d, 'history.jsonl')).every(job => !job.overlapped));
+});
+
+await test('waiting jobs observe live settings and cancellation releases the slot', async d => {
+  const active = { id: 'existing', lane: 'heavy', pid: process.pid, workspace: 'separate', isolated: true };
+  const state = join(d, 'state.json');
+  writeFileSync(state, JSON.stringify({ active: [active], waiting: [] }));
+  const cwd = workspace(d, 'another');
+  const args = [script, 'heavy', '--isolated', '--', process.execPath, '-e', 'setTimeout(() => {}, 6000)'];
+  const waitFor = async (field, pid = child.pid) => {
+    for (let i = 0; i < 150; i++) {
+      const entries = JSON.parse(readFileSync(state))[field];
+      if (entries.some(job => job.pid === pid)) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.fail('missing ' + field);
+  };
+  setMode(d, 'conservative');
+  const child = spawn(process.execPath, args, { cwd, env: baseEnv(d, strong), timeout: 6000 });
+  const exit = once(child, 'close');
+  try {
+    await waitFor('waiting');
+    await new Promise(resolve => setTimeout(resolve, 125));
+    assert.equal(JSON.parse(readFileSync(state)).active.length, 1);
+    setMode(d, 'auto');
+    await waitFor('active');
+    setMode(d, 'conservative');
+    assert.equal(JSON.parse(readFileSync(state)).active.length, 2);
+  } finally {
+    child.kill('SIGTERM');
+    await exit;
+  }
+  assert.deepEqual(JSON.parse(readFileSync(state)).active.map(j => j.id), ['existing']);
+  assert.deepEqual(JSON.parse(readFileSync(state)).waiting, []);
+  const waiting = spawn(process.execPath, [script, 'heavy', '--run', 'cancelled', '--', 'never-run'],
+    { cwd, env: baseEnv(d, strong), timeout: 6000 });
+  const stopped = once(waiting, 'close');
+  try {
+    await waitFor('waiting', waiting.pid);
+  } finally {
+    waiting.kill('SIGTERM');
+    await stopped;
+  }
+  assert.deepEqual(JSON.parse(readFileSync(state)).waiting, []);
+  assert.equal(JSON.parse(runSync(d, ['stats', '--run', 'cancelled']).stdout).jobs, 0);
+});
+
+await test('unmarked heavy jobs stay exclusive even on a strong machine', async (d) => {
   const log = join(d, 'events.jsonl');
   const env = { RAFPOT_QUEUE_CPUS: '16', RAFPOT_QUEUE_MEM_GB: '64' };
   const [a, b] = await Promise.all([
@@ -163,16 +318,39 @@ await test('wait statistics use the full run across lanes, excluding concurrent 
   const rows = Array.from({ length: 20 }, (_, i) => ({
     run: 'red', lane: i % 2 ? 'light' : 'heavy', waitMs: i * 5,
   }));
+  rows.push(
+    { run: 'diagnostics', lane: 'heavy', priority: true, overlapped: true, waitMs: 120, exitCode: 1 },
+    { run: 'diagnostics', lane: 'heavy', priority: false, overlapped: true, waitMs: 180, exitCode: 0 },
+    { run: 'diagnostics', lane: 'light', runMs: 90_000, waitMs: 0 },
+    { run: 'diagnostics', lane: 'light', runMs: 90_001, waitMs: 0 },
+  );
   rows.push({ run: 'blue', waitMs: 5000 }, { waitMs: 666 }, { run: 'red', waitMs: null });
   writeFileSync(join(d, 'history.jsonl'), rows.map(x => JSON.stringify(x)).join('\n') + '\nbroken\n');
   const stats = run => JSON.parse(runSync(d, ['stats', '--run', run]).stdout);
-  assert.deepEqual(stats('red'), { run: 'red', jobs: 20, medianWaitMs: 47.5, maxWaitMs: 95 });
-  assert.deepEqual(stats('empty'), { run: 'empty', jobs: 0, medianWaitMs: null, maxWaitMs: null });
+  const red = stats('red');
+  assert.deepEqual([red.jobs, red.medianWaitMs, red.maxWaitMs, red.unclassifiedHeavy], [20, 47.5, 95, 10]);
+  assert.equal(red.light.jobs, 10);
+  const diag = stats('diagnostics');
+  assert.deepEqual([diag.integration.maxWaitMs, diag.builder.maxWaitMs], [120, 180]);
+  assert.deepEqual([diag.overlapped, diag.failedDuringOverlap, diag.slowLight], [2, 1, 1]);
+  assert.equal(stats('empty').jobs, 0);
+  assert.equal(stats('empty').medianWaitMs, null);
   assert.equal(runSync(d, ['stats']).code, 1);
   assert.equal(runSync(d, ['heavy', '--run', 'green', '--label', 'unit', '--sh', 'echo ok']).code, 0);
   const event = JSON.parse(runSync(d, ['status']).stdout).recent.at(-1);
   assert.equal(event.run, 'green');
-  assert.deepEqual(stats('green'), { run: 'green', jobs: 1, medianWaitMs: event.waitMs, maxWaitMs: event.waitMs });
+  assert.deepEqual(stats('green').builder, { jobs: 1, medianWaitMs: event.waitMs, maxWaitMs: event.waitMs });
+});
+
+await test('a damaged queue file cannot silently release active reservations', d => {
+  const file = join(d, 'state.json');
+  for (const bad of ['{', '{"active":false,"waiting":[]}']) {
+    writeFileSync(file, bad);
+    const result = runSync(d, ['heavy', '--isolated', '--', 'never-run'], strong);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /queue state/);
+    assert.equal(readFileSync(file, 'utf8'), bad);
+  }
 });
 
 await test('reaps dead PIDs left behind by crashed builders', async (d) => {
@@ -211,7 +389,7 @@ await test('propagates non-zero exit codes, supports --sh, and records history',
   assert.equal(status.active.length, 0);
   assert.equal(status.recent.length, 2);
   assert.equal(status.recent[0].exitCode, 42);
-  assert.equal(status.recent[1].label, 'shell-pipe');
+  assert.ok(!readFileSync(join(d, 'history.jsonl'), 'utf8').match(/shell-pipe|echo hello|failing-test|process.exit/));
 });
 
 // Use disposable integration branches with real commits. These tests never

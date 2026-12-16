@@ -11,7 +11,7 @@
 // Keys: buildTicketsOrchestrate, buildTicketsAdvisor, navigatorOrchestrate, navigatorSession,
 //       build, design, researchOrchestrate, researchOrchestrateAuto (one model each);
 //       review, research (a list of models); structuralReview (ordered, quota fallback only);
-//       maxBuilders, maxSessions (a whole number from 1 to 5).
+//       maxBuilders, maxSessions (a whole number from 1 to 5), queueMode (auto or conservative).
 // A model is {"provider": "<driverKind>", "model": "<model id>", "level": "<reasoning level>"}.
 //
 // The file is ${XDG_CONFIG_HOME:-~/.config}/rafpot-skills/preferences.json (RAFPOT_PREFS_DIR overrides
@@ -29,9 +29,10 @@
 //
 // Exit codes: 0 ok, 1 usage or invalid value, 2 the existing file can't be used (see the message).
 
-import { readFileSync, writeFileSync, renameSync, mkdirSync, rmdirSync, statSync, existsSync } from 'node:fs';
+import { realpathSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmdirSync, statSync, existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 const VERSION = 1;
@@ -39,7 +40,8 @@ const MODEL_KEYS = ['buildTicketsOrchestrate', 'buildTicketsAdvisor', 'navigator
 const FROM_ORCHESTRATE = ['buildTicketsOrchestrate', 'navigatorOrchestrate']; // carry over a 1.0–1.3 `orchestrate`
 const LIST_KEYS = ['review', 'research', 'structuralReview'];
 const NUMBER_KEYS = ['maxBuilders', 'maxSessions'];
-const KEYS = [...MODEL_KEYS, ...LIST_KEYS, ...NUMBER_KEYS];
+const LIMIT_KEYS = [...NUMBER_KEYS, 'queueMode'];
+const KEYS = [...MODEL_KEYS, ...LIST_KEYS, ...LIMIT_KEYS];
 
 const dir = process.env.RAFPOT_PREFS_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'rafpot-skills');
 const file = join(dir, 'preferences.json');
@@ -64,20 +66,24 @@ function valid(key, value) {
   }
   if (LIST_KEYS.includes(key)) return isList(value);
   if (NUMBER_KEYS.includes(key)) return isCount(value);
+  if (key === 'queueMode') return value === 'auto' || value === 'conservative';
   return false;
 }
 // Where each key lives in the file.
-const getKey = (prefs, key) => (NUMBER_KEYS.includes(key) ? prefs[key] : prefs.models?.[key]);
+function getKey(prefs, key) {
+  if (key === 'queueMode' && prefs.queueMode === undefined) return 'auto';
+  return LIMIT_KEYS.includes(key) ? prefs[key] : prefs.models?.[key];
+}
 function setKey(prefs, key, value) {
-  if (NUMBER_KEYS.includes(key)) prefs[key] = value;
+  if (LIMIT_KEYS.includes(key)) prefs[key] = value;
   else prefs.models = { ...(prefs.models || {}), [key]: value };
 }
 
 // Reads the saved file. Returns null when there is none; exits 2 when it exists but can't be used.
 function readSaved() {
-  if (!existsSync(file)) return null;
   let prefs;
   try { prefs = JSON.parse(readFileSync(file, 'utf8')); } catch (e) {
+    if (e.code === 'ENOENT') return null;
     die(2, `${file} is not valid JSON (${e.message}). Fix or remove it; it was not changed.`);
   }
   if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) die(2, `${file} doesn't hold a JSON object; it was not changed.`);
@@ -155,7 +161,15 @@ function save(changes, baseline, keys = KEYS) {
   });
 }
 
-try {
+// The queue consults the current setting at admission, including jobs already waiting.
+// Never run CLI actions or write to disk when imported.
+export function readQueueMode() {
+  const mode = getKey(readSaved() ?? {}, 'queueMode');
+  if (!valid('queueMode', mode)) throw new Error('Invalid queue mode');
+  return mode;
+}
+
+async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (cmd === 'path') {
     process.stdout.write(file + '\n');
@@ -181,6 +195,7 @@ try {
     if (!valid(key, value)) {
       const shape = MODEL_KEYS.includes(key) ? '{"provider","model","level"}'
         : key === 'structuralReview' ? 'an ordered non-empty list of distinct {"provider","model","level"} targets'
+        : key === 'queueMode' ? '"auto" or "conservative"'
         : LIST_KEYS.includes(key) ? 'a non-empty list of {"provider","model","level"}' : 'a whole number from 1 to 5';
       die(1, `${key} must be ${shape}`);
     }
@@ -189,7 +204,11 @@ try {
   } else {
     die(1, 'usage: prefs.mjs edit [--catalog -] [--no-open] [keys…] | path | show | get <key>… | set <key> <json>');
   }
-} catch (err) {
-  console.error('preferences: ' + err.message);
-  process.exitCode = err.exitCode || 1;
+}
+
+if (import.meta.main ?? (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))) {
+  await main().catch(err => {
+    console.error('preferences: ' + err.message);
+    process.exitCode = err.exitCode || 1;
+  });
 }

@@ -23,10 +23,19 @@ const fresh = () => mkdtempSync(join(tmpdir(), 'rafpot-prefs-test-'));
 let n = 0;
 const test = (name, fn) => { const d = fresh(); try { fn(d); n++; console.log('ok  ', name); } finally { rmSync(d, { recursive: true, force: true }); } };
 
-test('empty: every key is missing, nothing is written', (d) => {
+test('empty: unset models and counts are missing, nothing is written', (d) => {
   const r = run(d, 'get', 'build', 'review', 'maxSessions');
   assert.deepEqual(r.out, { values: {}, missing: ['build', 'review', 'maxSessions'], invalid: [] });
   assert.equal(existsSync(join(d, 'preferences.json')), false);
+});
+
+test('queue mode is optional and validated separately from models and counts', d => {
+  assert.deepEqual(run(d, 'get', 'queueMode').out, { values: { queueMode: 'auto' }, missing: [], invalid: [] });
+  assert.equal(existsSync(join(d, 'preferences.json')), false);
+  for (const value of [true, 'fast', 1, sol, null]) assert.equal(run(d, 'set', 'queueMode', JSON.stringify(value)).code, 1);
+  assert.equal(run(d, 'set', 'queueMode', '"conservative"').code, 0);
+  assert.equal(run(d, 'get', 'queueMode').out.values.queueMode, 'conservative');
+  assert.equal(run(d, 'set', 'queueMode', '"auto"').code, 0);
 });
 
 test('v1 settings.json is imported on read without writing anything', (d) => {
@@ -142,7 +151,7 @@ const d = fresh();
 const writes = [
   ['buildTicketsOrchestrate', opus], ['buildTicketsAdvisor', opus], ['navigatorOrchestrate', sol], ['navigatorSession', opus], ['build', opus], ['design', opus], ['review', [sol, opus]],
   ['structuralReview', [opus, sol]], ['research', [opus]], ['researchOrchestrate', opus], ['researchOrchestrateAuto', sol],
-  ['maxBuilders', 4], ['maxSessions', 2],
+  ['maxBuilders', 4], ['maxSessions', 2], ['queueMode', 'conservative'],
 ];
 await Promise.all(writes.map(([k, v]) => new Promise((res, rej) => {
   const p = spawn(process.execPath, [script, 'set', k, JSON.stringify(v)], { env: { ...process.env, RAFPOT_PREFS_DIR: d } });

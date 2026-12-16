@@ -69,8 +69,8 @@ await test('local sessions reject foreign requests and stale tabs, cancel writes
   assert.equal((await fetch(url.origin + '/settings')).status, 403);
   assert.equal((await request('/settings', null, { Origin: 'https://example.org' })).status, 403);
   const initial = await request('/settings');
-  assert.equal(initial.keys.length, 13);
-  assert.equal(Object.keys(recommendations(suggestions(initial.keys, initial.models))).length, 13);
+  assert.equal(initial.keys.length, 14);
+  assert.equal(Object.keys(recommendations(suggestions(initial.keys, initial.models))).length, 14);
   const watching = request('/watch', { revision: initial.revision });
   const { revision } = await request('/settings');
   assert.ok(['replaced', 409].includes((await watching).status));
@@ -79,6 +79,23 @@ await test('local sessions reject foreign requests and stale tabs, cancel writes
   assert.ok(!existsSync(file));
   return { status: 'cancelled' };
 });
+
+await test('workload mode defaults without a migration and saves only a valid mode', ['queueMode'],
+  async ({ file, prefs, request }) => {
+    const previous = { version: 1, maxBuilders: 2, models: { build: opus } };
+    writeFileSync(file, JSON.stringify(previous));
+    const { values, machine, revision } = await request('/settings');
+    assert.deepEqual(values, { queueMode: 'auto' });
+    assert.ok(machine.cpuCount > 0 && machine.memGB > 0);
+    assert.ok(['weak', 'mid', 'strong'].includes(machine.tier));
+    for (const queueMode of [2, 'fast', null, opus, ['auto']]) {
+      assert.equal((await request('/save', { revision, changes: { queueMode } })).status, 400);
+    }
+    assert.deepEqual(prefs('show'), previous);
+    const result = await request('/save', { revision, changes: { queueMode: 'conservative' } });
+    assert.deepEqual(prefs('show'), { ...previous, queueMode: 'conservative' });
+    return result;
+  });
 
 await test('scoped save validates every change and preserves unrelated concurrent edits', ['build', 'maxBuilders', 'structuralReview'],
   async ({ file, prefs, request }) => {
@@ -211,6 +228,10 @@ if (process.argv.includes('--browser')) {
         await press('Enter');
         await click('next');
         await click('next');
+        assert.equal(await button('mode:auto').getAttribute('aria-pressed'), 'true');
+        assert.match(await find('.hardware').innerText(), /logical CPUs/);
+        await button('mode:conservative').press('Space');
+        assert.match(await find('.capacity').innerText(), /one heavy check/);
         await click('count:maxBuilders:4');
         await click('back');
         await click('preset');
@@ -225,12 +246,33 @@ if (process.argv.includes('--browser')) {
         const saved = prefs('show');
         assert.equal(Object.keys(saved.models).length, 11);
         assert.equal(saved.maxBuilders, 4);
+        assert.equal(saved.queueMode, 'conservative');
         assert.deepEqual(saved.models.build, sol);
         assert.deepEqual(saved.models.design, custom);
         assert.equal(saved.models.review[1].model, 'gemini-4-neon');
         assert.deepEqual(saved.models.structuralReview[1], opus);
         assert.deepEqual(errors, []);
-        return { status: 'saved', saved: Object.keys(saved.models).concat('maxBuilders', 'maxSessions'), custom: [custom] };
+        return { status: 'saved', saved: Object.keys(saved.models).concat('maxBuilders', 'maxSessions', 'queueMode'), custom: [custom] };
+      });
+
+    await test(engine + ' · change only the queue mode on a narrow screen', ['queueMode'],
+      async ({ url, prefs }) => {
+        prefs('set', 'queueMode', '"conservative"');
+        const page = await browser.newPage({ colorScheme: 'dark', viewport: { width: 320, height: 740 } });
+        page.setDefaultTimeout(5000);
+        await page.goto(url.href);
+        await page.click('[data-action="suggest:queueMode"]');
+        assert.equal(await page.locator('[data-action="mode:auto"]').getAttribute('aria-pressed'), 'true');
+        assert.ok(await page.locator('#scroll').evaluate(el => el.scrollWidth <= el.clientWidth));
+        await page.click('[data-action=next]');
+        assert.match(await page.locator('.summary-value').innerText(), /Automatic/);
+        assert.equal(await page.locator('.summary-value .notice').count(), 0);
+        await page.click('[data-action="restore:queueMode"]');
+        await page.getByRole('button', { name: 'Done' }).click();
+        await page.getByText('Preferences confirmed').waitFor();
+        assert.equal(prefs('show').queueMode, 'conservative');
+        await page.close();
+        return { status: 'saved', saved: [], custom: [] };
       });
 
     await test(engine + ' · mobile setup retains existing settings and exposes all reasoning controls', ['review', 'structuralReview', 'maxSessions'],

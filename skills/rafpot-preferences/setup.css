@@ -279,6 +279,8 @@ button[aria-expanded=true] > svg:last-child { transform: rotate(180deg) }
 .icon:only-child { margin-left: auto }
 .counts { display: flex; padding: 4px; gap: 4px; margin-top: 14px }
 .counts button { flex: 1; height: 38px; border-radius: 7px }
+.role .capacity { margin-top: 10px; color: var(--text) }
+.role .hardware { font-size: 12px; font-variant-numeric: tabular-nums }
 .counts button:hover { background: var(--wash) }
 .counts button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent) }
 footer { height: 84px; border-top: 1px solid var(--line) }

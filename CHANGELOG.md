@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.12.0 (2026-12-16)
+
 - **Build Tickets** can run two explicitly isolated heavy checks on strong machines when CPU and memory allow. Smaller machines keep one. Final batch checks can move ahead once, then a waiting builder gets a turn.
 - **Rafpot Preferences** shows this machine’s limits under Workload limits. Choose Conservative to limit new heavy checks to one across projects, including queued work. Existing settings work without setup.
 - Builders use focused checks while editing and cover every required browser on the final revision. The orchestrator combines ready work before verification and checks that a dependent can actually start. Required reviews and full verification stay in place.

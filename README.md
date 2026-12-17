@@ -1,6 +1,6 @@
 # rafpot skills
 
-Eleven agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, set and reload which model does each job, list the package's skills, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
+Twelve agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, turn reviews or plans into conversational ElevenLabs audio briefings, set and reload which model does each job, list the package's skills, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
 
 [![Watch the 2-minute tour](docs/tour-thumbnail.png)](https://player.mediadelivery.net/play/826626/ecdbab97-d89a-428a-95d7-8e3bed6b0322)
 
@@ -16,6 +16,7 @@ Eleven agent skills I use every day. They plan big work, build planned tickets w
 | Have several models research the same question, and get one merged answer | **research-panel** | `/research-panel <question>` | [▶ 2:13](https://player.mediadelivery.net/play/826626/0d79fdbf-3956-43a2-8a65-028e9cc9cec0) |
 | Review designs and flows drawn in Paper | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
 | See how far along the work is | **progress-report** | `/progress-report` | [▶ 1:41](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a) |
+| Turn a review, investigation or plan into a spoken MP3 briefing | **audio-briefing** | ask for an audio briefing, or `/audio-briefing` | |
 | Choose models, reasoning and limits in your browser | **rafpot-preferences** | `/rafpot-preferences` | [▶ Model roles · 2:25](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) |
 | Pick up changed preferences or updated skills in a running thread | **rafpot-reload** | say you changed preferences or updated skills, or `/rafpot-reload` | |
 | Update rafpot skills to the latest version | **rafpot-update** | `/rafpot-update` | |
@@ -223,6 +224,18 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 **Use it when** a build or a map has been running for a while and you want the picture at a glance.
 
 **Start:** `/progress-report`, or `/progress-report kinds` to split the bar by kind of ticket. It works for build-tickets runs and for wayfinder maps.
+
+### audio-briefing: turn reviews and plans into spoken MP3 briefings
+
+**What it does.** Rewrites a technical review, investigation, plan or document into a natural spoken script—story-driven, separating verified facts from suggestions, with tables, links and code turned into plain speech rather than read verbatim—then synthesizes it through ElevenLabs (`eleven_multilingual_v2`, `/with-timestamps`, rolling `previous_request_ids` and `next_text` continuity), volume-balances chunks with FFmpeg (`-16 LUFS`), embeds ID3v2 chapters into a single MP3 in `~/Downloads`, verifies completeness, and reports actual credits summed from ElevenLabs `character-cost` response headers.
+
+**Safe key setup.** No raw API keys ever touch chat, repos, logs or shell history. On first run, the skill stores only a non-secret 1Password (`op://`) or macOS Keychain pointer plus your chosen default voice ID in `~/.config/audio-briefing/config.json` (`0600`), fetching the key into memory at runtime. See [setup guide](skills/audio-briefing/references/setup.md).
+
+**Use it when** you'd rather listen to a clear spoken walkthrough of a long review, investigation or plan than read walls of text.
+
+**Start:** ask for an audio briefing / spoken walkthrough, or run `/audio-briefing`.
+
+**Needs:** Node.js 22+, `ffmpeg`, `ffprobe`, an ElevenLabs API key (Text to Speech permission) stored in 1Password (`op`) or macOS Keychain, and your preferred ElevenLabs voice ID. Optional: `whisper-cli` with a local model for transcript verification.
 
 ### rafpot-preferences: choose which model does what
 

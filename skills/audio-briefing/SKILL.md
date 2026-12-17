@@ -1,0 +1,89 @@
+---
+name: audio-briefing
+description: Turn technical reviews, investigations, plans, or documents into conversational ElevenLabs MP3 audio briefings with chapters. Use when the user asks for a spoken walkthrough, audio summary, podcast-style briefing, or MP3 explanation of work or findings.
+---
+
+# Audio Briefing
+
+Turn source material (a review, investigation, plan, diff, or notes) into a natural spoken MP3 briefing in `~/Downloads` using ElevenLabs and FFmpeg.
+
+Everything stays outside project repos: write working JSON and temp chunks to `/tmp`, and write the finished MP3 to `~/Downloads`. Never put secrets in chat, skill files, repos, logs, command arguments, or shell history.
+
+## 1. Disclosure check before ElevenLabs
+
+ElevenLabs receives the spoken script text and retains both text and audio in the account's history (request stitching relies on it), so treat "sent" as "stored there":
+
+- Strip all secrets, credentials, API keys, tokens, and private auth material unconditionally.
+- Check for sensitive business, client, financial, or personal details.
+  - If the user already gave explicit names and examples for the briefing, use them.
+  - If sensitive material is present and they have not stated what may go to ElevenLabs, pause and ask once what to keep real vs. abstract before calling the API.
+- Estimate pacing at roughly **900 characters per minute** of speech. If the drafted script exceeds ~8,000 characters (~9 minutes), report the exact character count from `--dry-run` and confirm before spending credits.
+
+## 2. Rewrite for the ear
+
+Never read a document, review, or list aloud as written. Rebuild the material into a flowing spoken script:
+
+- **Personal voice and opening:** Address the user directly in a warm, natural register—like a trusted colleague walking them through what matters. Open straight into the real situation and stakes; skip stiff announcements like "In this briefing, we will cover three sections."
+- **Narrative arc with organic transitions:** Tell the story through the actual problem, what was found using the real names and examples the user supplied, why it matters, and what to do next. Bridge between chapters with spoken signposts ("So what actually caused it?", "Here is the catch...", "That brings us to next steps.") instead of reciting section headers—chapter titles belong in the MP3 metadata, not read robotically.
+- **Facts vs. suggestions:** Mark verified facts distinctly from hypotheses or recommendations in natural speech ("What we confirmed in the logs is...", "My take—and this is a judgment call—is...").
+- **Translate visual artifacts into spoken ideas:**
+  - *Tables and lists* become synthesized takeaways ("Two options stand out...", "There are three things to watch for. First...").
+  - *Code, file paths, URLs, and SHAs* become plain concepts ("the retry loop in the worker", "the billing settings page").
+  - *Numbers, money, dates, and ticket IDs* are written the way a person says them ("just under nine minutes", "about four hundred pounds", "Thursday the seventeenth", "ticket twelve forty"), keeping exact figures only when precision matters.
+  - *Acronyms and symbols* are expanded or smoothed when they would sound clunky aloud.
+- **Rhythm, punctuation, and paragraph shape:** Use contractions, active voice, and varied sentence length. Use commas and em-dashes for natural breath pauses, and keep paragraphs breath-sized (~250–900 characters) grouped into 2–7 chapters. Strip all markdown syntax (`**`, backticks, headings, pipes, raw URLs).
+- **Clear close:** End with a brief spoken recap of the concrete next steps and any decision waiting on the user.
+
+## 3. Preflight, synthesize, balance, chapter, and verify
+
+Write the script JSON to a temporary folder (for example `/tmp/audio-briefing-<slug>/briefing.json`):
+
+```json
+{
+  "title": "Short Human Title",
+  "sections": [
+    {
+      "title": "Chapter title",
+      "paragraphs": [
+        "First spoken paragraph addressed to the listener.",
+        "Second spoken paragraph continuing the thought."
+      ]
+    }
+  ]
+}
+```
+
+1. **Always preflight with `--dry-run` first** (zero credits, checks secrets, flags markdown/URL/code/table leaks, checks credential/voice configuration, and reports exact character count):
+
+```bash
+node "<skill-dir>/scripts/generate_briefing.mjs" --input /tmp/audio-briefing-<slug>/briefing.json --dry-run
+```
+
+Fix any spoken-text warnings (or confirm if over ~8,000 characters), then synthesize with `--strict-script`:
+
+```bash
+node "<skill-dir>/scripts/generate_briefing.mjs" --input /tmp/audio-briefing-<slug>/briefing.json --strict-script
+```
+
+Recipe defaults (override only when the user asks):
+- Voice: saved `defaultVoiceId` in `~/.config/audio-briefing/config.json` (`--voice-id` or `voiceId` in JSON for one-run overrides)
+- Endpoint & model: `/v1/text-to-speech/{voice_id}/with-timestamps`, `eleven_multilingual_v2`, `mp3_44100_128`
+- Voice settings: `stability: 0.47`, `similarity_boost: 0.78`, `style: 0`, `use_speaker_boost: true`, `speed: 1.0`
+- Continuity: rolling `previous_request_ids` (up to 3 fresh IDs within 90 minutes, falling back to `previous_text` if stale or absent) + `next_text` across chunks, with per-chunk caching so a retry resumes without re-billing completed chunks
+- Post-processing: FFmpeg loudness balancing (`-16 LUFS`), natural pauses between paragraphs and chapters, single MP3 with embedded ID3v2 chapters in `~/Downloads`
+- Verification: per-chunk audio, loudness, alignment timestamp, and median speech-rate checks, final MP3 decode integrity, duration match, and embedded chapters (`ffprobe`), plus optional `whisper-cli` verification if a local model is configured
+
+Clean up `/tmp/audio-briefing-<slug>/briefing.json` once the final MP3 is verified so sensitive script text isn't left behind in `/tmp`.
+
+Do not run live ElevenLabs calls for tests unless the user asks; local fixture tests live in `scripts/test.mjs`.
+
+If `--dry-run` or synthesis reports unconfigured or broken credentials or a missing default voice (or the user wants to set up or switch the secret store or voice), read [`references/setup.md`](references/setup.md) beside this `SKILL.md`: ask the user which 1Password account (`op account list`) and `op://<Vault>/<Item>/<Field>` reference (or macOS Keychain entry) and ElevenLabs voice ID to use (never ask for the raw key), save them with `--configure-1password` / `--configure-keychain` and `--set-voice-id`, verify with `--check-config --verify-secret`, and continue.
+
+## 4. Report back
+
+- **On success:** return a concise summary with:
+  - A playable link / absolute path to the MP3 in `~/Downloads`
+  - Total duration (`mm:ss`) and the chapter list with timestamps
+  - **Actual credits used**, summed strictly from ElevenLabs `character-cost` HTTP response headers (never estimate or assume flat per-character pricing; call out if any chunk omitted the header)
+  - Verification status (chunks, decode integrity, chapter count, and any warnings)
+- **On mid-run failure:** report the error, how many chunks completed, the exact credits already spent, and the preserved `--work-dir` path so re-running resumes without re-billing completed chunks.

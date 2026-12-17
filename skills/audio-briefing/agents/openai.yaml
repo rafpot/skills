@@ -1,0 +1,7 @@
+interface:
+  display_name: "Audio Briefing"
+  short_description: "Conversational ElevenLabs MP3 audio briefings with chapters"
+  default_prompt: "Use $audio-briefing to turn this into a natural spoken MP3 briefing."
+
+policy:
+  allow_implicit_invocation: true

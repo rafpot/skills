@@ -25,6 +25,9 @@ const choices = {
   maxSessions: 3,
 };
 
+// The highest value each count accepts. The editor's buttons and prefs.mjs's validation both read this.
+export const countLimits = { maxBuilders: 10, maxSessions: 5 };
+
 export const sameModel = (a, b) => a.provider === b.provider && a.model === b.model;
 export const sameTarget = (a, b) => sameModel(a, b) && a.level === b.level;
 const field = s => typeof s === 'string' && s.length > 0 && s.length <= 256 && s === s.trim() && !/[\x00-\x1f\x7f]/.test(s);

@@ -1,4 +1,4 @@
-import { recommendations, suggestions, sameModel, sameTarget, targetProblem } from './options.mjs';
+import { countLimits, recommendations, suggestions, sameModel, sameTarget, targetProblem } from './options.mjs';
 import { openChoices } from './choices.mjs';
 
 const $ = id => document.getElementById(id);
@@ -58,7 +58,7 @@ const sections = [
   ['Review & save', 'summary', []],
 ];
 const multiple = key => ['review', 'research', 'structuralReview'].includes(key);
-const isCount = key => key === 'maxBuilders' || key === 'maxSessions';
+const isCount = key => Object.hasOwn(countLimits, key);
 const isLimit = key => isCount(key) || key === 'queueMode';
 const modes = { auto: 'Automatic', conservative: 'Conservative' };
 const asList = value => value == null ? [] : [value].flat();
@@ -186,7 +186,7 @@ function role(key) {
     ? `<span class="suggestion">${icon('sparkle')} Recommended</span>`
     : button('suggest:' + key, icon('sparkle') + 'Use recommended', 'suggestion quiet',
       `title="${esc(key === 'queueMode' ? modes[rec] : isCount(key) ? rec : asList(rec).map(label).join(', '))}"`);
-  const count = `<div class="counts" role="group" aria-label="${title}">${[1, 2, 3, 4, 5].map(n =>
+  const count = `<div class="counts" role="group" aria-label="${title}">${Array.from({ length: countLimits[key] ?? 0 }, (_, i) => i + 1).map(n =>
     button('count:' + key + ':' + n, n, '', `aria-pressed="${n === value}"`)).join('')}</div>`;
   return `<div class="role" id="role-${key}">
       <div class="between"><h2>${title}</h2>${suggestion}</div>

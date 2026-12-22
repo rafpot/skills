@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- **rafpot-preferences:** Choose up to 10 parallel builders for **build-tickets**, up from 5. The default stays at 5, and saved settings are unchanged. Navigator's sessions still go up to 5. If you share settings with an older install, update it before saving more than 5.
+
 ## 1.13.0 (2026-12-17)
 
 - **audio-briefing:** New skill that rewrites technical reviews, investigations, plans and documents into conversational ElevenLabs MP3 briefings with embedded chapters in `~/Downloads`. Includes a disclosure check before sending text to ElevenLabs, spoken-text and secret preflight lint (`--dry-run` / `--strict-script`), rolling `previous_request_ids` and `next_text` continuity with stale-ID fallback to `previous_text`, zero-rebill chunk caching on resume, FFmpeg loudness balancing (`-16 LUFS`), completeness verification, actual credit summing from `character-cost` headers, and runtime-only secret lookup via 1Password (`op`) or macOS Keychain configured in `~/.config/audio-briefing/config.json`.

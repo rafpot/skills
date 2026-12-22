@@ -11,7 +11,7 @@
 // Keys: buildTicketsOrchestrate, buildTicketsAdvisor, navigatorOrchestrate, navigatorSession,
 //       build, design, researchOrchestrate, researchOrchestrateAuto (one model each);
 //       review, research (a list of models); structuralReview (ordered, quota fallback only);
-//       maxBuilders, maxSessions (a whole number from 1 to 5), queueMode (auto or conservative).
+//       maxBuilders (a whole number from 1 to 10), maxSessions (1 to 5), queueMode (auto or conservative).
 // A model is {"provider": "<driverKind>", "model": "<model id>", "level": "<reasoning level>"}.
 //
 // The file is ${XDG_CONFIG_HOME:-~/.config}/rafpot-skills/preferences.json (RAFPOT_PREFS_DIR overrides
@@ -34,12 +34,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { countLimits } from './options.mjs';
 
 const VERSION = 1;
 const MODEL_KEYS = ['buildTicketsOrchestrate', 'buildTicketsAdvisor', 'navigatorOrchestrate', 'navigatorSession', 'build', 'design', 'researchOrchestrate', 'researchOrchestrateAuto'];
 const FROM_ORCHESTRATE = ['buildTicketsOrchestrate', 'navigatorOrchestrate']; // carry over a 1.0–1.3 `orchestrate`
 const LIST_KEYS = ['review', 'research', 'structuralReview'];
-const NUMBER_KEYS = ['maxBuilders', 'maxSessions'];
+const NUMBER_KEYS = Object.keys(countLimits);
 const LIMIT_KEYS = [...NUMBER_KEYS, 'queueMode'];
 const KEYS = [...MODEL_KEYS, ...LIST_KEYS, ...LIMIT_KEYS];
 
@@ -56,7 +57,7 @@ const isModel = (m) =>
   m && typeof m === 'object' && !Array.isArray(m) &&
   ['provider', 'model', 'level'].every((k) => typeof m[k] === 'string' && m[k].trim() !== '');
 const isList = (l) => Array.isArray(l) && l.length > 0 && l.every(isModel);
-const isCount = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
+const isCount = (key, n) => Number.isInteger(n) && n >= 1 && n <= countLimits[key];
 function valid(key, value) {
   if (MODEL_KEYS.includes(key)) return isModel(value);
   if (key === 'structuralReview') {
@@ -65,7 +66,7 @@ function valid(key, value) {
       JSON.stringify([provider.trim(), model.trim(), level.trim()]))).size === value.length;
   }
   if (LIST_KEYS.includes(key)) return isList(value);
-  if (NUMBER_KEYS.includes(key)) return isCount(value);
+  if (NUMBER_KEYS.includes(key)) return isCount(key, value);
   if (key === 'queueMode') return value === 'auto' || value === 'conservative';
   return false;
 }
@@ -101,7 +102,7 @@ function importLegacy() {
   const prefs = {};
   if (isModel(old?.builder)) setKey(prefs, 'build', old.builder);
   if (isList(old?.reviewers)) setKey(prefs, 'review', old.reviewers);
-  if (isCount(old?.maxBuilders)) setKey(prefs, 'maxBuilders', old.maxBuilders);
+  if (isCount('maxBuilders', old?.maxBuilders)) setKey(prefs, 'maxBuilders', old.maxBuilders);
   return prefs;
 }
 
@@ -196,7 +197,7 @@ async function main() {
       const shape = MODEL_KEYS.includes(key) ? '{"provider","model","level"}'
         : key === 'structuralReview' ? 'an ordered non-empty list of distinct {"provider","model","level"} targets'
         : key === 'queueMode' ? '"auto" or "conservative"'
-        : LIST_KEYS.includes(key) ? 'a non-empty list of {"provider","model","level"}' : 'a whole number from 1 to 5';
+        : LIST_KEYS.includes(key) ? 'a non-empty list of {"provider","model","level"}' : `a whole number from 1 to ${countLimits[key]}`;
       die(1, `${key} must be ${shape}`);
     }
     save({ [key]: value });

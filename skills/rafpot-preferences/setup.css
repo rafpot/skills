@@ -403,6 +403,7 @@ input {
   .tools { margin: 0 }
   .tools .icon { width: 36px; height: 40px }
   .status { display: none }
+  .counts:has(:nth-child(6)) { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) }
   .field.model { height: auto; min-height: 44px }
   .field.model .clip { max-height: none }
   .field.effort { flex-basis: 36% }

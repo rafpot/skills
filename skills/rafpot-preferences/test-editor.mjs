@@ -232,7 +232,8 @@ if (process.argv.includes('--browser')) {
         assert.match(await find('.hardware').innerText(), /logical CPUs/);
         await button('mode:conservative').press('Space');
         assert.match(await find('.capacity').innerText(), /one heavy check/);
-        await click('count:maxBuilders:4');
+        await click('count:maxBuilders:10');
+        assert.equal(await button('count:maxSessions:6').count(), 0);
         await click('back');
         await click('preset');
         await click('undo');
@@ -245,7 +246,7 @@ if (process.argv.includes('--browser')) {
         await page.getByText('Preferences saved').waitFor();
         const saved = prefs('show');
         assert.equal(Object.keys(saved.models).length, 11);
-        assert.equal(saved.maxBuilders, 4);
+        assert.equal(saved.maxBuilders, 10);
         assert.equal(saved.queueMode, 'conservative');
         assert.deepEqual(saved.models.build, sol);
         assert.deepEqual(saved.models.design, custom);
@@ -331,6 +332,12 @@ if (process.argv.includes('--browser')) {
     await test(engine + ' · reload and close leave drafts unsaved', ['maxBuilders'], async ({ url, file }) => {
       const page = await browser.newPage();
       await page.goto(url.href);
+      const counts = page.locator('[data-action^="count:maxBuilders:"]');
+      for (const width of [320, 390, 580, 581, 768, 1280]) {
+        await page.setViewportSize({ width, height: 780 });
+        assert.ok(await counts.evaluateAll(items => items.length === 10 && items.every(el => el.offsetWidth >= 32)), 'cramped at ' + width);
+        assert.ok(await page.locator('#scroll').evaluate(el => el.scrollWidth <= el.clientWidth));
+      }
       await page.click('[data-action="count:maxBuilders:4"]');
       await page.reload();
       await page.waitForSelector('[data-action="count:maxBuilders:5"][aria-pressed=true]');

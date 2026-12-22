@@ -64,7 +64,11 @@ test('a broken settings.json imports nothing', (d) => {
 });
 
 test('set validates values', (d) => {
-  assert.equal(run(d, 'set', 'maxBuilders', '6').code, 1);
+  assert.equal(run(d, 'set', 'maxBuilders', '10').code, 0);
+  assert.deepEqual(run(d, 'get', 'maxBuilders').out.values, { maxBuilders: 10 });
+  assert.equal(run(d, 'set', 'maxBuilders', '11').code, 1);
+  assert.equal(run(d, 'set', 'maxBuilders', '0').code, 1);
+  assert.equal(run(d, 'set', 'maxSessions', '6').code, 1);
   assert.equal(run(d, 'set', 'maxSessions', '2.5').code, 1);
   assert.equal(run(d, 'set', 'review', '[]').code, 1);
   assert.equal(run(d, 'set', 'build', JSON.stringify({ provider: 'codex', model: 'x' })).code, 1);

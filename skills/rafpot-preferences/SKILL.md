@@ -28,7 +28,7 @@ node "<this skill's folder>/prefs.mjs" show
 | `researchOrchestrate` | one model | a research panel the **user** started with `/research-panel` |
 | `researchOrchestrateAuto` | one model | a research panel a **thread** started by itself, including navigator's |
 | `queueMode` | `auto` or `conservative` | build-tickets heavy checks across projects on this machine |
-| `maxBuilders` | 1–5 | build-tickets: builders running at once |
+| `maxBuilders` | 1–10 | build-tickets: builders running at once |
 | `maxSessions` | 1–5 | navigator: sessions and workers running at once |
 
 A model is `{"provider": "<driverKind>", "model": "<model id>", "level": "<reasoning level>"}`. The provider is T3's `driverKind` (`claudeAgent`, `codex`, `antigravity`, …), never a machine-specific instance id.
@@ -51,7 +51,7 @@ The table reflects the presets in [options.mjs](options.mjs). The editor suggest
 | `researchOrchestrate` | one | Claude Fable 5.2 High · Claude Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | `researchOrchestrateAuto` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | `queueMode` | one | Automatic (default) or Conservative |
-| `maxBuilders` | one | 1–5, default 5 |
+| `maxBuilders` | one | 1–10, default 5 |
 | `maxSessions` | one | 1–5, default 3 |
 
 ### Workload limits
@@ -89,7 +89,7 @@ Only a thread talking to the user opens an editor or saves settings. For interac
 - `/rafpot-preferences` opens all sections with saved choices loaded. `/rafpot-preferences <key>` opens just that setting.
 - For `/outside-review setup` pass `review structuralReview`. For `/build-tickets setup` pass `buildTicketsOrchestrate buildTicketsAdvisor build review structuralReview design maxBuilders queueMode`. When another skill needs missing or invalid settings, pass only those keys.
 - `/rafpot-preferences show` stays read-only. Summarize `prefs.mjs show` and give the path from `prefs.mjs path`.
-- An explicit key **and** value, such as `/rafpot-preferences review sol xhigh, neon high`, remains a direct edit. Resolve names and supported levels with `orchestrator_capabilities` (use `search` when needed), check counts are integers from 1 to 5, then use `prefs.mjs set` once. For an ambiguous choice, open the focused editor.
+- An explicit key **and** value, such as `/rafpot-preferences review sol xhigh, neon high`, remains a direct edit. Resolve names and supported levels with `orchestrator_capabilities` (use `search` when needed), check counts are whole numbers within their range in the first table, then use `prefs.mjs set` once. For an ambiguous choice, open the focused editor.
 
 #### Launch and wait
 

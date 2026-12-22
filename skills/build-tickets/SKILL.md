@@ -1,6 +1,6 @@
 ---
 name: build-tickets
-description: Build a planned ticket graph with parallel builders (1–5), risk-based reviews, structural checks and verification every five merges or sooner. Tickets labelled `paper` are drawn in Paper. Needs T3 Code.
+description: Build a planned ticket graph with parallel builders (1–10), risk-based reviews, structural checks and verification every five merges or sooner. Tickets labelled `paper` are drawn in Paper. Needs T3 Code.
 disable-model-invocation: true
 argument-hint: "[setup | tickets … | builders <n> | builder|advisor|design|orchestrate <model> <level> | reviewers|structural <model> <level>, …]"
 ---
@@ -27,7 +27,7 @@ Settings typed here are never saved. If an argument is ambiguous, ask once befor
 
 ## Defaults and invariants
 
-- **One builder per ticket, at most `maxBuilders` running at once.** `maxBuilders` is the user's saved setting (1–5) or this run's `builders <n>`; step 1 resolves it. Thinking happens in the cloud; local CPU/RAM is protected automatically by `queue.mjs`.
+- **One builder per ticket, at most `maxBuilders` running at once.** `maxBuilders` is the user's saved setting (1–10) or this run's `builders <n>`; step 1 resolves it. Thinking happens in the cloud; local CPU/RAM is protected automatically by `queue.mjs`.
 - **One check plan.** Builders own targeted checks. The orchestrator owns comprehensive verification on the integration branch. Keep each code ticket open as **Merged · awaiting verification** until technical verification and structural review clear that ticket. Keep its dependents blocked until then and respect manual checkpoints. See step 5.
 - **Independent structural review.** Read [STRUCTURAL-REVIEW.md](STRUCTURAL-REVIEW.md) before dispatch. It defines shared ownership, required evidence, review reuse, selective holds and repairs. Structural blockers stay with the affected builders. Unrelated existing structural debt goes in the report only, outside the discovery buckets.
 - **Shared local queue.** Give these same rules to every builder, repair worker and reviewer. Use `node "<queue.mjs>" <lane> --run <run> --label "<ticket or batch> <check>" -- <cmd>` with `light` or `heavy` and the step 2 run ID. Use `--sh "<command>"` for a shell command. Release the slot between stages.

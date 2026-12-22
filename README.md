@@ -113,7 +113,7 @@ What changed in each version is in the [CHANGELOG](CHANGELOG.md) and on the [rel
 
 ▶ [Watch the 2:39 video](https://player.mediadelivery.net/play/826626/195494c6-21d7-4043-9843-275a2a74da8b)
 
-**What it does.** One orchestrator runs 1–5 parallel builders. It assigns owners for shared work and turns manual checkpoints in the plan into explicit dependencies. It assigns required checks before anyone starts, including any checks your project explicitly requires per ticket or before a push.
+**What it does.** One orchestrator runs 1–10 parallel builders. It assigns owners for shared work and turns manual checkpoints in the plan into explicit dependencies. It assigns required checks before anyone starts, including any checks your project explicitly requires per ticket or before a push.
 
 - **Builders** search for existing flows, components and helpers before coding, then work test-first in separate worktrees. They run targeted tests, lint changed files and get two self-reviews. Standard work gets one outside reviewer, rotated across your saved models. High-risk changes get all your saved reviewers. Outside review has a three-round cap. Small routine tickets can skip individual outside review. Builders report discoveries to the orchestrator, which owns ticket decisions.
 - **Structural review** checks significant changes before merge. Every batch gets a review of interactions and cumulative changes since the start of the run, including test growth. An unchanged single-ticket batch can reuse an equivalent review. Builders fix concrete harm they introduce or worsen. Existing unrelated debt stays in the report. The final summary shows shared implementations, problems fixed, outstanding concerns and review costs. See [review triggers](skills/outside-review/STRUCTURE.md) and [evidence and holds](skills/build-tickets/STRUCTURAL-REVIEW.md).
@@ -289,7 +289,7 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 | Research orchestrator, when you start a panel | Fable 5.2 High · Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | Research orchestrator, when a thread starts one | Opus 5.5 High · Fable 5.2 High · GPT-6.2 Astra High · Gemini 4 Neon High |
 | Heavy checks on this computer | Automatic (default) or Conservative |
-| Builders at once | 1–5, default 5 |
+| Builders at once | 1–10, default 5 |
 | Sessions at once (navigator) | 1–5, default 3 |
 
 - **For one run only:** name models after a command and they're used without being saved:

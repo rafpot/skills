@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.14.0 (2026-12-22)
+
 - **rafpot-preferences:** Choose up to 10 parallel builders for **build-tickets**, up from 5. The default stays at 5, and saved settings are unchanged. Navigator's sessions still go up to 5. If you share settings with an older install, update it before saving more than 5.
 
 ## 1.13.0 (2026-12-17)

@@ -1,8 +1,8 @@
 // A macOS session can end all its descendants, even in separate process groups.
 // Hand off one fork through the user's login session, then remove the launcher.
-// Nothing is installed. Only the socket path and a random ID reach launchctl.
+// Only the launcher arguments go in the private, temporary service definition.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,9 +10,22 @@ import { fileURLToPath } from 'node:url';
 
 const helper = fileURLToPath(import.meta.url);
 const ctl = args => execFileSync('/bin/launchctl', args, { stdio: 'ignore', timeout: 5000 });
+const domain = 'gui/' + process.getuid();
 
 function remove(label) {
-  try { ctl(['remove', label]); } catch {}
+  try { ctl(['bootout', domain + '/' + label]); } catch {}
+}
+
+// launchctl submit throttles the entire process tree, even after the launcher
+// exits. Give the runner normal app priority. The queue still limits concurrency.
+function bootstrap(dir, label, socket) {
+  const plist = join(dir, 'launcher.plist');
+  writeFileSync(plist, JSON.stringify({
+    Label: label, RunAtLoad: true, ProcessType: 'Interactive',
+    ProgramArguments: [process.execPath, helper, 'launch', socket, label],
+  }), { mode: 0o600 });
+  execFileSync('/usr/bin/plutil', ['-convert', 'xml1', plist], { stdio: 'ignore', timeout: 2000 });
+  ctl(['bootstrap', domain, plist]);
 }
 
 export async function handoff(data) {
@@ -38,7 +51,7 @@ export async function handoff(data) {
       });
       server.listen(socket, () => {
         try {
-          ctl(['submit', '-l', label, '--', process.execPath, helper, 'launch', socket, label]);
+          bootstrap(dir, label, socket);
           submitted = true;
         } catch (err) { reject(err); }
       });
@@ -64,7 +77,7 @@ if (process.argv[1] === helper && process.argv[2] === 'launch') {
   const client = createConnection({ path: socket, allowHalfOpen: true });
   client.setTimeout(10_000, () => client.destroy());
   // The submitter normally removes us. Also clean up if it disappears
-  // before acknowledging the handoff, since submit can restart a launcher.
+  // before acknowledging the handoff.
   client.on('error', () => client.destroy());
   client.once('close', () => remove(label));
   client.setEncoding('utf8');
@@ -77,7 +90,7 @@ if (process.argv[1] === helper && process.argv[2] === 'launch') {
       process.chdir(cwd);
       process.env = env;
       const { startRunner } = await import('./queue-jobs.mjs');
-      await startRunner({ ...data, launch: 'macos-session' });
+      await startRunner({ ...data, launch: 'macos-interactive' });
       client.end(data.id);
     } catch {
       client.end('failed');

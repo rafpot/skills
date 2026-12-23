@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { nextHeavy, canPair, nextLight, classify } from './queue-policy.mjs';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { statSync, existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -155,6 +155,25 @@ await test('detached checks survive client exit and reconnect by ID, without rep
   assert.equal(job(failed).status,'failed');
   assert.notEqual(runSync(d,['wait','../other']).code,0);
 });
+
+if (process.platform === 'darwin' && spawnSync('/bin/launchctl', ['print', 'gui/' + process.getuid()],
+    {stdio:'ignore'}).status === 0) {
+  await test('Mac checks keep normal priority after the temporary launcher exits', async d => {
+    const {submit, job, wait} = fixture(d);
+    const id = submit('setTimeout(() => {}, 1200)', 'quick');
+    const service = 'gui/' + process.getuid() + '/local.rafpot.check.' + id;
+    await until(() => job(id).childPid);
+    const {pid, childPid, launch} = job(id);
+    assert.equal(launch, 'macos-interactive');
+    assert.notEqual(spawnSync('/bin/launchctl', ['print', service], {stdio:'ignore'}).status, 0);
+    for (const processId of [pid, childPid]) {
+      const priority = Number(execFileSync('/bin/ps', ['-o', 'pri=', '-p', String(processId)]));
+      assert.ok(priority > 20, 'background priority ' + priority);
+    }
+    assert.equal(wait(id).code, 0);
+    assert.equal(parseEvents(join(d, 'history.jsonl'))[0].launch, launch);
+  });
+}
 
 await test('a check waiting when the submitting session ends survives and runs once', async d => {
   if (process.platform === 'win32') return;
@@ -438,6 +457,29 @@ await test('learn only from successful matching project checks and keep a third 
     const r = runSync(d,['status'],{...strong,RAFPOT_QUEUE_CPUS:cpus,RAFPOT_QUEUE_TRIAL_SLOTS:'3'});
     assert.equal(JSON.parse(r.stdout).profile.heavySlots,slots);
   }
+});
+
+await test('throttled Mac timings stay visible in stats without demoting future quick checks', async d => {
+  const {call, submit, job, wait} = fixture(d);
+  const first = submit('', 'quick');
+  assert.equal(wait(first).code, 0);
+  const history = join(d, 'history.jsonl');
+  const old = {...parseEvents(history)[0], runMs: 120_000, launch: 'macos-session'};
+  if (process.platform === 'darwin') {
+    // Old runners recorded the launch mode on the receipt alone.
+    writeFileSync(join(d, 'jobs', first + '.json'), JSON.stringify({...job(first), launch: old.launch}));
+    delete old.launch;
+  }
+  writeFileSync(history, (JSON.stringify(old) + '\n').repeat(2));
+  const next = submit('', 'quick');
+  assert.equal(wait(next).code, 0);
+  assert.equal(job(next).quick, true);
+  assert.equal(JSON.parse(call('stats', '--run', 'r')).slowLight, 2);
+  const normal = {...old, launch:'direct'};
+  writeFileSync(history, (JSON.stringify(normal) + '\n').repeat(2));
+  const slow = submit('', 'quick');
+  assert.equal(wait(slow).code, 0);
+  assert.equal(job(slow).lane, 'heavy');
 });
 
 await test('slow feature lint cannot promote focused lint in the same project', async d => {

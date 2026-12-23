@@ -4,6 +4,9 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- Restored normal app priority for macOS checks submitted through the queue. The temporary launcher still detaches checks from the terminal and the same machine limits apply.
+- Queue placement ignores timings from the throttled macOS launcher and older Mac timings whose origin can no longer be verified. Historical results and statistics remain available.
+
 ## 1.18.0 (2026-12-23)
 
 - Builders prove changed behaviour before review and run remaining broad ticket checks once after committing review fixes and reports. The orchestrator handles shared suites on the merged batch where allowed. All required checks still apply.

@@ -532,6 +532,15 @@ function spawnCommand(parsed) {
   return spawn(file, args, { stdio: ['ignore','inherit','inherit'], detached: !!parsed.id });
 }
 
+// v1.17.0 and v1.18.0 recorded launch mode only in the private receipt.
+// Keep old stats intact, but don't learn from throttled or unverifiable Mac runs.
+function usableTiming(row) {
+  if (row.launch) return row.launch !== 'macos-session';
+  if (platform() !== 'darwin') return true;
+  try { return loadJob(row.id).launch !== 'macos-session'; }
+  catch { return false; }
+}
+
 // Keep a rolling duration sample per project and stable kind. Labels, paths,
 // arguments and raw output never enter history. Unknown jobs use their brief.
 function samplesFor(entry) {
@@ -543,7 +552,7 @@ function samplesFor(entry) {
     let row;
     try { row = JSON.parse(line); } catch { continue; }
     if (row.project !== entry.project || row.kind !== entry.kind || !(Date.parse(row.ts) >= cutoff) ||
-        row.requested !== 'light' || !Number.isFinite(row.runMs) || row.exitCode !== 0) continue;
+        row.requested !== 'light' || !Number.isFinite(row.runMs) || row.exitCode !== 0 || !usableTiming(row)) continue;
     samples.push(row.runMs);
   }
   return samples.slice(-10);
@@ -566,7 +575,7 @@ function finish(entry, status, exitCode, detail) {
     }
     if (startedAt) appendHistory({
       ts: new Date(endedAt).toISOString(), id, run, project, workspace, lane, kind, quick, requested,
-      priority, overlapped, extraLight, startedAt, waitReasons, status, exitCode,
+      priority, overlapped, extraLight, startedAt, waitReasons, status, exitCode, launch: own.launch ?? 'direct',
       waitMs: startedAt - enqueuedAt, runMs: endedAt - startedAt,
     });
     writeState(state);

@@ -18,7 +18,7 @@ Check `orchestrator_capabilities` and resolve every configured provider, model a
 ## 2. Prepare one brief
 
 - Identify this work's base commit and commit only your own changes by path. Pin the exact reviewed SHA. Confirm `git diff <base>...<reviewed-sha>` is non-empty and covers the whole ticket after self-review. A builder uses the supplied base.
-- Standalone, run the repo’s applicable checks, including typecheck, lint, tests and build. Builders follow the assigned check plan. Distinguish completed checks, failures, visual evidence and pending integration checks.
+- Standalone, run the repo’s applicable checks, including typecheck, lint, tests and build. In a ticket run, collect the assigned pre-review checks before writing the brief. Report results, failures and visual evidence separately from checks planned for the finished ticket and the merged batch.
 - Write and commit `docs/review/<YYYY-MM-DD>-<work>-review-brief.md` from [the template](BRIEF-TEMPLATE.md). Include the exact range, sources and relevant sibling changes. Separate user requirements from implementation choices reviewers can challenge. Point to [the architecture checklist](STRUCTURE.md) by absolute path.
 - Use a distinct findings path per reviewer beside the brief, ending `-<model>-<level>-review-findings.md`. Use safe filename characters and disambiguate collisions, including earlier reports. Pin the code revision before the brief-only commit.
 
@@ -41,6 +41,6 @@ Read each report including questions. Merge duplicates, retain source IDs, and j
 - **Follow-up** for a real separate defect. Give its location, root cause, scenario and any violated requirement. Flag genuine blockers immediately. In a build, send discoveries to the orchestrator for scope and repair decisions. Never create tracker issues as a builder.
 - **Steer** when the sources cannot settle a product choice, conflict or change of direction. Builders send the options to the orchestrator. Standalone, ask only about unresolved decisions, using Matt's `grilling` and `domain-modeling` skills via the Skill tool when available.
 
-The original builder commits the completed reports by path, even when no fixes are needed. Inspect and commit corrections, run affected checks and verify the final result. Honour all assigned and project-required gates. Seek a focused second opinion only when a specific uncertainty warrants one. No automatic repeat reviews.
+The original builder commits the completed reports by path, even when no fixes are needed. Inspect and commit corrections, then retest affected paths. In a ticket run, return to the builder's final verification step for remaining checks. Leave shared batch verification to the orchestrator. Standalone, verify the final result here. Honour all assigned and project-required gates. Seek a focused second opinion only when a specific uncertainty warrants one. No automatic repeat reviews.
 
 Report the reviewed and final SHAs, changes reviewers have not seen, checks and gaps, counts and skipped reviewers. Give each distinct finding one outcome with its source IDs and a short reason. Keep material unresolved issues visible and block acceptance until resolved.

@@ -206,6 +206,66 @@ await test('cancel only queued work and refuse stale edits before execution or a
   assert.equal(job(stale).status,'stale');
 });
 
+await test('a new submission retires only superseded waiters in its run, ticket and checkout', async d => {
+  const {root, env, call, state, job, wait, submit} = fixture(d);
+  const git = (...args) => execFileSync('git', args, {cwd: root, stdio: 'pipe'});
+  const sibling = join(d, 'sibling');
+  git('worktree', 'add', '--detach', sibling, 'HEAD');
+  const hold = join(d, 'hold');
+  writeFileSync(hold, '');
+  const running = submit(`
+    const stop = Date.now() + 20000;
+    const timer = setInterval(() => {
+      if (Date.now() > stop || !require("fs").existsSync(${JSON.stringify(hold)})) {
+        clearInterval(timer);
+        console.log("finished");
+      }
+    }, 30);
+  `);
+  const queue = (kind, ticket = '14', run = 'r', cwd = root) => execFileSync(process.execPath,
+    [script, 'submit', 'heavy', '--ticket', ticket, '--run', run, '--kind', kind, '--', process.execPath, '-v'],
+    {cwd, env, encoding: 'utf8', timeout: 8000}).trim();
+  const ids = [];
+  try {
+    await until(() => job(running).childPid);
+    const old = queue('suite'), oldOther = queue('browser');
+    ids.push(old, oldOther);
+    const otherTicket = queue('suite', '15'), otherRun = queue('suite', '14', 'other');
+    const otherTree = queue('suite', '14', 'r', sibling);
+    ids.push(otherTicket, otherRun, otherTree);
+    git('-c', 'user.name=Builder', '-c', 'user.email=builder@example.org', 'commit', '--allow-empty', '-qm', 'review');
+    const first = queue('suite'), second = queue('suite');
+    ids.push(first, second);
+    for (const id of [old, oldOther]) {
+      assert.equal(job(id).status, 'stale');
+      assert.equal(job(id).startedAt, undefined);
+      assert.equal(wait(id).code, 125);
+      assert.match(job(id).detail, /superseded/i);
+    }
+
+    // A delayed launcher for the old commit must not displace the new jobs.
+    const {head, fingerprint} = job(old);
+    const delayed = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import {newId, startRunner} from ${JSON.stringify(new URL('./queue-jobs.mjs', import.meta.url).href)};
+      const id = newId();
+      await startRunner({id, run:'r', ticket:'14', kind:'suite', lane:'heavy',
+        origin:${JSON.stringify({head, fingerprint})}, shellCmd:null, cmdArgs:[process.execPath,'-v']});
+      console.log(id);
+    `], {cwd:root, env, encoding:'utf8', timeout:8000}).trim();
+    ids.push(delayed);
+    assert.equal(job(delayed).status, 'stale');
+    assert.deepEqual(state().waiting.map(j => j.id), [otherTicket, otherRun, otherTree, first, second]);
+    assert.equal(state().active[0].id, running);
+    assert.equal(job(running).status, 'running');
+  } finally {
+    rmSync(hold, {force:true});
+    await until(() => [running, ...ids].every(id => job(id).endedAt));
+  }
+  assert.match(wait(running).stdout, /finished/);
+  assert.equal(job(running).status, 'stale');
+  assert.equal(parseEvents(join(d,'history.jsonl')).length, 6);
+});
+
 await test('an interrupted runner does not release a live subprocess, then reports interruption', async d => {
   const {submit,job,call,wait} = fixture(d);
   const id = submit('setTimeout(()=>{},1300)');
@@ -378,6 +438,21 @@ await test('learn only from successful matching project checks and keep a third 
     const r = runSync(d,['status'],{...strong,RAFPOT_QUEUE_CPUS:cpus,RAFPOT_QUEUE_TRIAL_SLOTS:'3'});
     assert.equal(JSON.parse(r.stdout).profile.heavySlots,slots);
   }
+});
+
+await test('slow feature lint cannot promote focused lint in the same project', async d => {
+  const {call, wait, job} = fixture(d);
+  const lint = kind => {
+    const id = call('submit', 'quick', '--run', 'r', '--ticket', '14', '--kind', kind, '--', process.execPath, '-v');
+    assert.equal(wait(id).code, 0);
+    return job(id);
+  };
+  const history = join(d, 'history.jsonl');
+  lint('lint-feature');
+  const sample = JSON.stringify({...parseEvents(history)[0], runMs: 100_000}) + '\n';
+  writeFileSync(history, sample.repeat(2));
+  assert.equal(lint('lint-focused').quick, true);
+  assert.equal(lint('lint-feature').lane, 'heavy');
 });
 
 await test('no second admission on weak or mid machines, under pressure, without readings, or in the same checkout', async d => {

@@ -281,6 +281,35 @@ function cancel(id) {
   });
 }
 
+// Called under the admission lock. Launchers can arrive out of order, so only
+// the checkout's current commit may retire waiters. Do not hash a dirty tree
+// under this lock or infer that two commands with the same kind are duplicates.
+function registerJob(state, entry) {
+  if (entry.durable) {
+    let head;
+    try {
+      head = execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1000,
+      }).trim();
+    } catch {
+      // If HEAD is temporarily unreadable, leave retirement to checkRevision.
+    }
+    if (head && entry.head !== head) {
+      closeReceipt(entry, 'stale', 125, 'Superseded by checkout commit ' + head);
+      return false;
+    }
+    saveJob(entry);
+    if (head) state.waiting = state.waiting.filter(job => {
+      if (!job.durable || job.run !== entry.run || job.ticket !== entry.ticket ||
+          job.workspace !== entry.workspace || !job.head || job.head === head) return true;
+      closeReceipt(job, 'stale', 125, 'Superseded by checkout commit ' + head);
+      return false;
+    });
+  }
+  state.waiting.push(entry);
+  return true;
+}
+
 function capacity(state, entry, profile, health) {
   const heavy = state.active.filter(a => a.lane === 'heavy');
   const lights = state.active.filter(a => a.lane === 'light');
@@ -579,15 +608,16 @@ async function runJob(parsed) {
     });
   }
 
-  withLock(() => {
+  const queued = withLock(() => {
     const state = readState();
-    if (entry.durable) saveJob(entry);
-    state.waiting.push(entry);
+    const registered = registerJob(state, entry);
     writeState(state);
+    return registered;
   });
   if (entry.durable && process.connected) {
     process.send(entry.id, () => { if (process.connected) process.disconnect(); });
   }
+  if (!queued) return;
   let announced = false;
   for (;;) {
     const waitedMs = Date.now() - entry.enqueuedAt;

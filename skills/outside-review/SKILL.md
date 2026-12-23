@@ -18,7 +18,7 @@ Check `orchestrator_capabilities` and resolve every configured provider, model a
 ## 2. Prepare one brief
 
 - Identify this work's base commit and commit only your own changes by path. Pin the exact reviewed SHA. Confirm `git diff <base>...<reviewed-sha>` is non-empty and covers the whole ticket after self-review. A builder uses the supplied base.
-- Standalone, run the repo’s applicable checks, including typecheck, lint, tests and build. In a ticket run, collect the assigned pre-review checks before writing the brief. Report results, failures and visual evidence separately from checks planned for the finished ticket and the merged batch.
+- Standalone, run the repo’s applicable checks, including typecheck, lint, tests and build. In a ticket run, collect the assigned pre-review checks before writing the brief. Label quick lint explicitly and identify where deep lint is due. Report results, failures and visual evidence separately from checks planned for the finished ticket and the merged batch.
 - Write and commit `docs/review/<YYYY-MM-DD>-<work>-review-brief.md` from [the template](BRIEF-TEMPLATE.md). Include the exact range, sources and relevant sibling changes. Separate user requirements from implementation choices reviewers can challenge. Point to [the architecture checklist](STRUCTURE.md) by absolute path.
 - Use a distinct findings path per reviewer beside the brief, ending `-<model>-<level>-review-findings.md`. Use safe filename characters and disambiguate collisions, including earlier reports. Pin the code revision before the brief-only commit.
 

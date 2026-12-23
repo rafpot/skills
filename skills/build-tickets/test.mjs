@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { nextHeavy, canPair, nextLight, classify } from './queue-policy.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { statSync, existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { statSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,6 +73,79 @@ async function test(name, fn) {
   }
 }
 
+
+// These stand-ins live in the consuming package. CI does not install a linter.
+function lintFixture(dir) {
+  function dependency(name, source) {
+    const path = join(dir, 'node_modules', name);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'index.js'), source);
+  }
+  dependency('typescript-eslint', `
+    exports.configs = { disableTypeChecked: {
+      languageOptions: { parserOptions: { projectService: false, project: false } },
+      rules: { 'typed-only': 'off' },
+    } };
+  `);
+  dependency('eslint', `
+    const assert = require('node:assert/strict');
+    exports.ESLint = class {
+      static configType = 'flat';
+      constructor(options) { this.options = options; }
+      calculateConfigForFile(file) {
+        if (file === 'ignored.ts') return undefined;
+        if (file === 'plain.js') return {};
+        if (file === 'custom.ts') return { languageOptions: { parserOptions: { project: true } } };
+        return this.options.overrideConfig?.[0] ?? { languageOptions: { parserOptions: { projectService: true } } };
+      }
+      lintFiles(files) {
+        const opts = this.options;
+        assert.deepEqual(opts.overrideConfig, [require('typescript-eslint').configs.disableTypeChecked]);
+        assert.equal(opts.fix, false);
+        assert.equal(opts.cache, false);
+        assert.equal(opts.globInputPaths, false);
+        if (files.includes('plugin.ts')) throw Error('Plugin requires type information');
+        return files.map(file => ({ file, errorCount: Number(file === 'error.ts') }));
+      }
+      loadFormatter() { return { format: results => results.map(r => r.file).join('|') }; }
+    };
+  `);
+  for (const file of ['[id] view.ts', 'plain.js', 'error.ts', 'ignored.ts', 'custom.ts', 'plugin.ts'])
+    writeFileSync(join(dir, file), '');
+}
+
+const lint = (dir, action, ...files) => spawnSync(process.execPath,
+  [join(dirname(script), 'lint.mjs'), action, '--', ...files],
+  { cwd: dir, env: { ...process.env, ESLINT_USE_FLAT_CONFIG: 'true' }, encoding: 'utf8' });
+
+await test('lint planning keeps deep lint mandatory and quick lint checks literal project files', dir => {
+  lintFixture(dir);
+  const files = ['[id] view.ts', 'plain.js'];
+  const plan = lint(dir, 'plan', ...files);
+  assert.deepEqual(JSON.parse(plan.stdout), { mode: 'two-stage', deep: 'required' });
+  const result = lint(dir, 'quick', ...files);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes(files.join('|')));
+  assert.match(result.stdout, /Full project lint still required/);
+  const failure = lint(dir, 'quick', 'error.ts');
+  assert.equal(failure.status, 1);
+  assert.match(failure.stdout, /error\.ts/);
+});
+
+await test('unsupported lint falls back to normal and never silently passes or launches a full scan', dir => {
+  writeFileSync(join(dir, 'error.ts'), '');
+  const mode = (...files) => JSON.parse(lint(dir, 'plan', ...files).stdout).mode;
+  assert.equal(mode('error.ts'), 'normal');
+  lintFixture(dir);
+  for (const files of [['plain.js'], ['custom.ts'], ['error.ts', 'ignored.ts'], ['.'], ['*.ts']]) {
+    assert.equal(mode(...files), 'normal');
+    assert.equal(lint(dir, 'quick', ...files).status, 2);
+  }
+  assert.equal(lint(dir, 'quick').status, 2);
+  const plugin = lint(dir, 'quick', 'plugin.ts');
+  assert.equal(plugin.status, 2);
+  assert.match(plugin.stderr, /Run normal project lint/);
+});
 
 await test('project rotation works with one slot and a blocked job can be passed only once', () => {
   const job = (project, workspace) => ({ lane: 'heavy', project, workspace, isolated: true, policy: 2 });

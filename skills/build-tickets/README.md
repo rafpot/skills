@@ -33,6 +33,22 @@ node "$queue" wait "$job"
 - The queue compares the commit, index, tracked edits and untracked files at submission, start and finish. Collect from the original worktree. A pass is checked again then. Keep fixtures, outputs and dependency state isolated. Git-ignored inputs and external services are outside this comparison. Exit 125 with a queue status of stale, interrupted or cancelled means the check is incomplete.
 - Local receipts and output live in the private `jobs` directory under the queue cache. They become eligible for cleanup 24 hours after verification. Open and held tickets retain their results. Old synchronous `light` and `heavy` calls remain supported, without reconnectable output.
 
+### Two-stage lint
+
+The orchestrator picks the lint commands before dispatch. A project’s documented fast check takes precedence. Otherwise, the bundled helper can use the package’s installed flat ESLint and `typescript-eslint` with its `disableTypeChecked` preset. It adds an in-memory override for one process. It never installs packages, edits config, caches results or fixes files.
+
+Run from the package directory through the queue as above. Set `$lint` to the absolute path of `lint.mjs` beside this guide. Pass existing, lintable files as separate literal arguments. Include new files and use the current names of renamed files. Omit deleted and ignored files.
+
+| Stage | Command inside the reservation | What to do |
+| --- | --- | --- |
+| Plan | `node "$lint" plan -- src/view.ts` | Try representative files once per setup. Only `two-stage` enables the helper. `normal` keeps the existing workflow. |
+| Edit | `node "$lint" quick -- src/view.ts src/view.test.ts` | Check the changed files. Exit 1 means fix errors. Exit 2 means use the normal command in a separate reservation. |
+| Verify | The project's normal lint command | Run with all required options, wrappers and formatting on the finished revision. Use heavy for deep lint. |
+
+Plan and edit use separate check names. A small check can use the quick lane. Use light for larger focused checks. Keep normal lint for other tools, legacy configs, custom config selection or incompatible plugins. A quick pass can catch unused imports while missing an unhandled promise. Only the normal command counts for verification.
+
+Where sharing is allowed, run deep lint on the combined changes since the previous verified base, including conflict resolutions and repairs. Keep project-wide commands project-wide. Respect earlier or per-ticket requirements. Final integration still requires full lint.
+
 ### Continuing an older run
 
 Keep the ID, integration checkout and original evidence. The current commands work with prior records. Reconcile pending reviews and approvals before passing any batch. Earlier reports stay on disk. Calls from older threads with `--routine`, `--review`, `--visual` or a report argument to `pass` still work. Supplied reports are checked under their original format. The old `--unblocks` flag alone no longer pins. Use `check sensitive` when necessary. Earlier runs with incomplete history expose `historyPartial`.

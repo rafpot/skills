@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.18.0 (2026-12-23)
+
 - Builders prove changed behaviour before review and run remaining broad ticket checks once after committing review fixes and reports. The orchestrator handles shared suites on the merged batch where allowed. All required checks still apply.
 - Submitting on a new commit marks older waiting checks for the same run, ticket and checkout as stale. Running tests finish, and a delayed submission cannot displace current work.
 - Focused and feature-wide checks now get distinct names so the queue learns their timings independently.

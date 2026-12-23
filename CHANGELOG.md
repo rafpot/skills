@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.15.0 (2026-12-23)
+
 - **Build Tickets** keeps Matt Pocock’s two self-reviewers and sends every code ticket to all configured outside reviewers in parallel. The original builder handles corrections, including defects discovered after an earlier batch passed. Reviewers check architecture and coverage in the same pass. Review tiers, the separate specialist and mandatory repeat reviews are retired.
 - **Verification** groups up to five merges. Builders can start safe dependent work early, while sensitive dependencies and explicit approvals stay protected. Targeted tests include shared guards. The orchestrator checks for isolation conflicts early and traces failures to both the previous batch and the start of the run. Existing queue limits stay in place.
 - **Outside Review** uses the same independent review and focused repair process when called directly. **Rafpot Preferences** removes the specialist picker and preserves old settings. Existing run records, review evidence and unresolved holds remain available on reload.

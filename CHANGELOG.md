@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.16.0 (2026-12-23)
+
 - **Build Tickets** checks for missing results when a builder finishes or a run resumes. The original builder collects live results and finishes missing checks. A passing isolated retry alone cannot clear a required suite failure.
 - **Shared queue** can run a second light check beside one heavy check on a strong machine in Automatic mode when CPU and memory allow. A compatible heavy check has priority. Smaller machines and Conservative mode keep their limits. The check plan separates broad suites and project-wide type checks from short work. `queue.mjs stats --run` now reports extra light admissions.
 - **Reload and Progress Report** distinguish completed builder turns from finished tickets.

@@ -14,7 +14,7 @@ Show where the work this conversation is running stands, as the page `render.mjs
    - **building**: someone is working on it now;
    - **not-started**: everything else, items blocked by other work included.
 
-   For `build-tickets`, use the latest integration report or `node "<batch.mjs>" <run> status` from the active run. Count `pending` IDs as verifying even if the tracker still shows them as open. Use explicit counts or a ticket list if the map lacks live states. Ordinary work outside a build can count landed or resolved items as done.
+   For `build-tickets`, use the latest integration report or `node "<batch.mjs>" <run> status` from the active run. Count `pending` IDs as verifying even if the tracker still shows them as open. If a builder ended promising later results, check for a live task or queued job before counting it as building. Flag missing handoffs to the orchestrator. Use explicit counts or a ticket list if the map lacks live states. Ordinary work outside a build can count landed or resolved items as done.
 
    The items are the work's tickets. A thread with no tickets, such as one long grilling session, counts the questions or topics on its agenda instead and passes `--unit question`.
 

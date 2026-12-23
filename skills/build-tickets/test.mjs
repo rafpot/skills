@@ -295,6 +295,46 @@ await test('weak laptop blocks light jobs while heavy runs; waiting heavy is not
   assert.deepEqual(events.map((e) => e.tag), ['h1', 'h2', 'l1'], `unexpected order: ${JSON.stringify(events)}`);
 });
 
+await test('one heavy can share with two light checks on a healthy strong machine, never three', async d => {
+  const file = join(d, 'state.json'), log = join(d, 'light-times');
+  const heavy = { id: 'busy', lane: 'heavy', pid: process.pid, startedAt: Date.now() - 6000 };
+  writeFileSync(file, JSON.stringify({ active: [heavy], waiting: [{ ...heavy, id: 'exclusive' }] }));
+  const jobs = ['a', 'b', 'c'].map(tag => runAsync(d, [
+    'light', '--run', 'sharing', '--', ...timedJob(log, tag, 350),
+  ], strong));
+  assert.deepEqual((await Promise.all(jobs)).map(r => r.code), [0, 0, 0]);
+  const [a, b, c] = parseEvents(log).sort((x, y) => x.s - y.s);
+  assert.ok(b.s < a.e, 'two light jobs should overlap while a heavy runs');
+  assert.ok(c.s >= Math.min(a.e, b.e), 'never three light jobs alongside a heavy');
+  const stats = JSON.parse(runSync(d, ['stats', '--run', 'sharing']).stdout);
+  assert.ok(stats.extraLight >= 1);
+  assert.equal(stats.overlapped, 0, 'light sharing is separate from heavy pairs');
+});
+
+await test('a spare light slot respects mode, headroom, the heavy turn and the machine limit', async d => {
+  const file = join(d, 'state.json'), log = join(d, 'light-times');
+  const first = { id: 'one', lane: 'heavy', pid: process.pid, isolated: true, workspace: 'a', startedAt: Date.now() - 6000 };
+  const second = { ...first, id: 'two', workspace: 'b' };
+  for (const [name, extra, active, waiting] of [
+    ['mid', { RAFPOT_QUEUE_CPUS: '12' }],
+    ['busy CPU', { RAFPOT_QUEUE_CPU_SPARE: '0.49' }],
+    ['unknown headroom', { RAFPOT_QUEUE_CPU_SPARE: 'missing' }],
+    ['unknown load', { RAFPOT_QUEUE_LOAD: 'missing' }],
+    ['two heavy checks', {}, [first, second]],
+    ['pairable heavy waiting', {}, [first], [second]],
+    ['conservative', {}],
+  ]) {
+    if (name === 'conservative') setMode(d, 'conservative');
+    writeFileSync(file, JSON.stringify({ active: active ?? [first], waiting: waiting ?? [] }));
+    const jobs = ['a', 'b'].map(tag => runAsync(d, [
+      'light', '--', ...timedJob(log, tag, 150),
+    ], { ...strong, ...extra }));
+    assert.deepEqual((await Promise.all(jobs)).map(r => r.code), [0, 0]);
+    const [a, b] = parseEvents(log).slice(-2);
+    assert.ok(a.e <= b.s, name);
+  }
+});
+
 await test('a queued heavy leaves one light slot available on mid and strong machines', async (d) => {
   // Keep both heavy jobs in place until the light command proves it got through.
   for (const cpus of ['12', '18']) {

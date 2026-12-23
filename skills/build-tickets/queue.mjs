@@ -16,7 +16,7 @@
 // Automatic mode (Conservative caps heavy jobs at one; env vars are test overrides):
 //   weak   <= 8 CPUs or <= 16 GB RAM  -> heavy=1, light=1, lightDuringHeavy=0
 //   mid    <= 14 CPUs or <= 32 GB RAM -> heavy=1, light=2, lightDuringHeavy=1
-//   strong >= 15 CPUs and > 32 GB RAM -> heavy=1-2, light=3, lightDuringHeavy=1
+//   strong >= 15 CPUs and > 32 GB RAM -> heavy=1-2, light=3, lightDuringHeavy=1 (+1 with spare capacity beside one heavy)
 //
 // Exit code matches the wrapped command. Dead/crashed holders are reaped automatically by PID.
 
@@ -128,7 +128,7 @@ function checkHealth(profile) {
 }
 
 // Load average lags new work. Require a five-second head start and a recent
-// three-second CPU sample taken entirely while the first heavy job was active.
+// three-second CPU sample taken while the existing workload was active.
 const samples = [];
 function sampleCpu() {
   const at = Date.now();
@@ -147,7 +147,7 @@ function sampleCpu() {
   }
 }
 
-function hasHeadroom(first, health) {
+function hasHeadroom(startedAt, health) {
   if (!health.normal || !Number.isFinite(health.load) || health.load < 0) return false;
   // Short deterministic windows for the isolated queue test fixtures.
   if (process.env.RAFPOT_QUEUE_CPU_SPARE !== undefined) {
@@ -155,7 +155,7 @@ function hasHeadroom(first, health) {
     return spare >= 0.5 && spare <= 1;
   }
   const now = Date.now();
-  return now - first.startedAt >= 5000 && health.cpu?.since >= first.startedAt &&
+  return now - startedAt >= 5000 && health.cpu?.since >= startedAt &&
     now - health.cpu.since <= 5000 && health.cpu.spare >= 0.5;
 }
 
@@ -225,6 +225,16 @@ function writeState(state) {
   renameSync(tmp, STATE_FILE);
 }
 
+// A third job may use spare capacity in Automatic mode. A heavy pair has
+// first claim on that capacity. Never add a fourth job or bypass a light waiter.
+function spareLightSlot(state, profile, health, heavy, lights, lightAhead) {
+  if (!health.ok || profile.tier !== 'strong' || heavy.length !== 1 || lights.length !== 1 || lightAhead) return false;
+  const next = nextHeavy(state.waiting, heavy[0]).job;
+  if (next && canPair(heavy[0], next)) return false;
+  const newest = Math.max(lights[0].startedAt, heavy[0].startedAt);
+  return hasHeadroom(newest, health) && queueMode() === 'auto';
+}
+
 // Decides whether entry `id` in state.waiting may start right now.
 // Reserve capacity for waiting heavy jobs while keeping light work moving.
 function canAcquire(state, id, profile, health, waitedMs) {
@@ -235,7 +245,8 @@ function canAcquire(state, id, profile, health, waitedMs) {
 
   const heavy = state.active.filter((a) => a.lane === 'heavy');
   let skipped;
-  const activeLight = state.active.filter((a) => a.lane === 'light').length;
+  const lights = state.active.filter((a) => a.lane === 'light');
+  let extraLight = false;
 
   if (entry.lane === 'heavy') {
     if (heavy.length >= profile.heavySlots) return { ok: false, reason: 'heavy slot busy' };
@@ -246,18 +257,20 @@ function canAcquire(state, id, profile, health, waitedMs) {
     if (heavy.length) {
       if (!canPair(heavy[0], entry)) return { ok: false, reason: 'waiting for exclusive access' };
       if (mode !== 'auto') return { ok: false, reason: 'conservative mode' };
-      if (!hasHeadroom(heavy[0], health)) return { ok: false, reason: 'waiting for headroom' };
+      if (!hasHeadroom(heavy[0].startedAt, health)) return { ok: false, reason: 'waiting for headroom' };
     }
-    // On weak laptops, wait for active light jobs to drain; on mid/strong, allow at most lightDuringHeavy.
-    if (activeLight > profile.lightDuringHeavy) return { ok: false, reason: 'waiting for light jobs to drain' };
+    // Wait for any extra light work to drain before starting another heavy.
+    if (lights.length > profile.lightDuringHeavy) return { ok: false, reason: 'waiting for light jobs to drain' };
   } else {
-    // Reserve only the capacity that can coexist with a heavy job. A new light
-    // never delays an older heavy, even between two consecutive heavy jobs.
+    // Reserve space for a waiting heavy even between consecutive heavy jobs.
     const sharing = heavy.length > 0 || ahead.some((w) => w.lane === 'heavy');
     const maxLightNow = sharing ? profile.lightDuringHeavy : profile.lightSlots;
     if (maxLightNow <= 0) return { ok: false, reason: 'heavy job owns the machine' };
     const lightAhead = ahead.filter((w) => w.lane === 'light').length;
-    if (activeLight + lightAhead >= maxLightNow) return { ok: false, reason: 'light slots full' };
+    if (lights.length + lightAhead >= maxLightNow) {
+      extraLight = spareLightSlot(state, profile, health, heavy, lights, lightAhead);
+      if (!extraLight) return { ok: false, reason: 'light slots full' };
+    }
   }
 
   // Health gate: if the machine is overloaded, pause unless the queue itself is completely empty
@@ -268,7 +281,7 @@ function canAcquire(state, id, profile, health, waitedMs) {
     }
     return { ok: false, reason: health.reason };
   }
-  return { ok: true, skipped };
+  return { ok: true, skipped, extraLight };
 }
 
 function appendHistory(record) {
@@ -294,7 +307,7 @@ function readRecentHistory(limit = 20) {
 // worktree, including failed checks, without retaining old commands.
 async function showStats(run) {
   const waits = [], integration = [], builder = [], light = [];
-  let overlapped = 0, failedDuringOverlap = 0, slowLight = 0, unclassifiedHeavy = 0;
+  let overlapped = 0, failedDuringOverlap = 0, slowLight = 0, extraLight = 0, unclassifiedHeavy = 0;
   if (existsSync(HISTORY_FILE)) {
     const file = await open(HISTORY_FILE, 'r');
     try {
@@ -306,6 +319,7 @@ async function showStats(run) {
         if (row.lane === 'light') {
           light.push(row.waitMs);
           if (row.runMs > 90_000) slowLight++;
+          if (row.extraLight === true) extraLight++;
         } else if (row.lane === 'heavy') {
           if (typeof row.priority === 'boolean') (row.priority ? integration : builder).push(row.waitMs);
           else unclassifiedHeavy++;
@@ -320,7 +334,7 @@ async function showStats(run) {
     }
   }
   console.log(JSON.stringify({ run, ...summary(waits), integration: summary(integration),
-    builder: summary(builder), light: summary(light), unclassifiedHeavy, overlapped, failedDuringOverlap, slowLight }));
+    builder: summary(builder), light: summary(light), unclassifiedHeavy, overlapped, failedDuringOverlap, slowLight, extraLight }));
 }
 
 function summary(waits) {
@@ -465,7 +479,7 @@ async function runJob(parsed) {
   for (;;) {
     const waitedMs = Date.now() - enqueuedAt;
     const health = checkHealth(profile);
-    if (entry.isolated && profile.heavySlots > 1) health.cpu = sampleCpu();
+    if ((entry.isolated || entry.lane === 'light') && profile.tier === 'strong') health.cpu = sampleCpu();
     let decision;
     withLock(() => {
       const state = readState();
@@ -473,6 +487,7 @@ async function runJob(parsed) {
       if (decision.ok) {
         state.waiting = state.waiting.filter((x) => x.id !== id);
         if (decision.skipped) decision.skipped.nextTurn = true;
+        if (decision.extraLight) entry.extraLight = true;
         const other = entry.lane === 'heavy' && state.active.find(job => job.lane === 'heavy');
         if (other) other.overlapped = entry.overlapped = true;
         state.active.push({ ...entry, startedAt: Date.now() });
@@ -518,6 +533,7 @@ async function runJob(parsed) {
       lane: parsed.lane,
       priority: parsed.priority,
       overlapped: !!entry.overlapped,
+      extraLight: entry.extraLight,
       waitMs,
       runMs,
       exitCode,

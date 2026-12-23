@@ -304,7 +304,13 @@ function capacity(state, entry, profile, health) {
       if (cooling) return { reason: 'Cooling down after overlapping failures' };
       if (!spare()) return { reason: 'Waiting for spare CPU and memory' };
     }
-    if (lights.length > profile.lightDuringHeavy) return { reason: 'Waiting for light checks to finish' };
+    // Allow the same three checks in either arrival order. Leave the second
+    // heavy slot closed until one of the two light checks finishes.
+    if (lights.length > profile.lightDuringHeavy) {
+      if (heavy.length || lights.length !== 2 || !automatic)
+        return { reason: 'Waiting for light checks to finish' };
+      if (!spare()) return { reason: 'Waiting for spare CPU and memory' };
+    }
     return { skipped: turn.skipped };
   }
   const quick = automatic && entry.quick;
@@ -547,7 +553,7 @@ async function runJob(parsed) {
   const profile = machineProfile();
   const { run, label, priority, isolated, ticket, kind, owner, quick } = parsed;
   const entry = { id: parsed.id ?? newId(), policy: 2, pid: process.pid, boot, run, label, priority,
-    isolated, kind, ticket, owner, ...identity(), ...parsed.origin, durable: !!parsed.id,
+    isolated, kind, ticket, owner, ...identity(), ...parsed.origin, durable: !!parsed.id, launch: parsed.launch,
     enqueuedAt: Date.now(), requested: parsed.lane, status: 'waiting' };
   Object.assign(entry, classify(parsed.lane, quick, samplesFor(entry)));
   if (entry.durable && !entry.workspace) throw new Error('Cannot identify checkout');
@@ -586,7 +592,7 @@ async function runJob(parsed) {
   for (;;) {
     const waitedMs = Date.now() - entry.enqueuedAt;
     const health = checkHealth(profile);
-    if ((entry.isolated || entry.lane === 'light') && profile.tier === 'strong') health.cpu = sampleCpu();
+    if (profile.tier === 'strong') health.cpu = sampleCpu();
     const result = withLock(() => {
       const state = readState();
       const job = state.waiting.find(j => j.id === entry.id);

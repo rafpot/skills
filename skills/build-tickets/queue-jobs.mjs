@@ -1,5 +1,5 @@
-// Private receipts for reconnecting to a check. Only the runner receives
-// argv and environment. Neither is written to the queue or the receipt.
+// Private receipts for reconnecting to a check. The command and environment
+// travel over private IPC and are never written to the queue or receipt.
 import {
   closeSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync,
   readdirSync, readFileSync, readSync, readlinkSync, renameSync, rmSync, writeFileSync,
@@ -117,7 +117,20 @@ export function revision() {
 export async function submit(parsed) {
   mkdirSync(jobs, { recursive: true, mode: 0o700 });
   const id = newId();
-  const origin = revision();
+  const data = { ...parsed, id, origin: revision(), launch: 'detached' };
+  if (process.platform === 'darwin') {
+    const { handoff } = await import('./queue-launch.mjs');
+    if (await handoff(data)) {
+      console.log(id);
+      return;
+    }
+  }
+  await startRunner(data);
+  console.log(id);
+}
+
+export async function startRunner(data) {
+  const { id } = data;
   const fd = openSync(path(id, '.log'), 'wx', 0o600);
   try {
     const runner = fork(new URL('./queue.mjs', import.meta.url), ['runner'], {
@@ -127,10 +140,9 @@ export async function submit(parsed) {
       runner.once('error', reject);
       runner.once('exit', () => reject(new Error('runner stopped before enqueueing ' + id)));
       runner.once('message', result => result === id ? resolve() : reject(new Error('invalid job acknowledgement')));
-      runner.send({ ...parsed, id, origin });
+      runner.send(data);
     });
     runner.unref();
-    console.log(id);
   } catch (err) {
     if (!existsSync(path(id))) rmSync(path(id, '.log'), { force: true });
     throw err;

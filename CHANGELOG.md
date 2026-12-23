@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- A heavy check can start after two light checks on a healthy strong machine, with the same three-job ceiling. A temporary macOS launcher separates new submissions from the builder session. Builders stay with outstanding checks, and orchestrators check for interruptions before recovering work.
+
 - Build tickets reserves room for quick checks on strong machines, adjusts slow checks using recent durations and shares turns across projects. Compatible checks can pass a blocked job once. Repeated overlapping failures temporarily reduce concurrency.
 - Builders can reconnect to running checks and collect private results after a terminal closes. Changed commits or local edits invalidate a pass. Verified results expire after 24 hours. Reload and progress reporting use job IDs to distinguish live work from missing checks.
 - Queue status and run statistics explain waits and track quick starts. The optional T3 Load dashboard can read these records locally.

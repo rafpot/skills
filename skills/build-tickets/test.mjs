@@ -156,6 +156,38 @@ await test('detached checks survive client exit and reconnect by ID, without rep
   assert.notEqual(runSync(d,['wait','../other']).code,0);
 });
 
+await test('a check waiting when the submitting session ends survives and runs once', async d => {
+  if (process.platform === 'win32') return;
+  const { root, env, call, job, wait } = fixture(d);
+  const file = join(d, 'state.json');
+  const block = { id: 'busy', pid: process.pid, lane: 'heavy', startedAt: Date.now() };
+  writeFileSync(file, JSON.stringify({active: [block], waiting: []}));
+  const onceLog = join(d, 'completed');
+  const command = 'require("fs").appendFileSync(' + JSON.stringify(onceLog) + ', process.env.PROBE)';
+  const client = spawn(process.execPath, ['-e', `
+    const {execFileSync} = require("node:child_process");
+    const script = process.argv[1];
+    const id = execFileSync(process.execPath, [script, "submit", "heavy", "--run", "r",
+      "--ticket", "14", "--kind", "unit", "--", process.execPath, "-e", process.argv[2]], {encoding:"utf8"}).trim();
+    execFileSync(process.execPath, [script, "wait", id]);
+  `, script, command], { cwd: root, env: {...env, PROBE:'once'}, detached:true, timeout:8000 });
+  const closed = once(client,'close');
+  let id;
+  try {
+    await until(() => {
+      id = JSON.parse(readFileSync(file)).waiting[0]?.id;
+      return id && job(id).status === 'waiting';
+    });
+    await new Promise(resolve => setTimeout(resolve, 120));
+  } finally { process.kill(-client.pid, 'SIGKILL'); await closed; }
+  const state = JSON.parse(call('status'));
+  assert.equal(state.waiting[0]?.id, id);
+  writeFileSync(file, JSON.stringify({ ...state, active: [] }));
+  assert.equal(wait(id).code, 0);
+  assert.equal(readFileSync(onceLog, 'utf8'), 'once');
+  assert.equal(job(id).status, 'passed');
+});
+
 await test('cancel only queued work and refuse stale edits before execution or after a test begins', async d => {
   const {file,call,submit,job,wait} = fixture(d);
   writeFileSync(file,'test A');
@@ -478,6 +510,35 @@ await test('weak laptop blocks light jobs while heavy runs; waiting heavy is not
   assert.deepEqual(res.map((r) => r.code), [0, 0, 0]);
   const events = parseEvents(log);
   assert.deepEqual(events.map((e) => e.tag), ['h1', 'h2', 'l1'], `unexpected order: ${JSON.stringify(events)}`);
+});
+
+await test('the first heavy can join two lights in either order, subject to the same measured headroom', async d => {
+  const file = join(d, 'state.json');
+  const occupied = [1, 2].map(n => ({
+    id: 'light-' + n, pid: process.pid, lane: 'light', startedAt: Date.now() - 9000,
+  }));
+  for (const [scenario, config, reason] of [
+    ['plenty of headroom', {}, null],
+    ['busy', { RAFPOT_QUEUE_CPU_SPARE: '0.49' }, /spare CPU/],
+    ['unknown', { RAFPOT_QUEUE_CPU_SPARE: 'missing' }, /spare CPU/],
+    ['memory', { RAFPOT_QUEUE_MEM_PRESSURE: 'warning' }, /memory pressure/],
+    ['mid', { RAFPOT_QUEUE_CPUS: '12' }, /light checks/],
+    ['cooldown', {}, /spare CPU/],
+    ['conservative', {}, /light checks/],
+  ]) {
+    if (scenario === 'conservative') setMode(d, scenario);
+    const coolUntil = scenario === 'cooldown' ? Date.now() + 60_000 : 0;
+    writeFileSync(file, JSON.stringify({ active: occupied, waiting: [], coolUntil }));
+    const p = spawn(process.execPath, [script, 'heavy', '--', process.execPath, '-v'], {
+      cwd: d, env: baseEnv(d, { ...strong, ...config }), timeout: 4000,
+    });
+    const closed = once(p, 'close');
+    try {
+      if (!reason) assert.equal((await closed)[0], 0, scenario);
+      else await until(() => reason.test(JSON.parse(readFileSync(file)).waiting[0]?.reason));
+    } finally { p.kill('SIGTERM'); await closed; }
+    assert.deepEqual(JSON.parse(readFileSync(file)).active, occupied);
+  }
 });
 
 await test('one heavy can share with two light checks on a healthy strong machine, never three', async d => {

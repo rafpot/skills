@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.19.0 (2026-12-23)
+
 - Build tickets now uses quick lint during development when the project supports it. The normal lint command still runs on finished work, with all type-aware checks, formatting and project requirements intact. Unsupported projects keep their normal command.
 
 ## 1.18.1 (2026-12-23)

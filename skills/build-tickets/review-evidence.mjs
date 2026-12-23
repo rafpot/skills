@@ -1,5 +1,4 @@
-// Read the specialist's own report. Store its validated snapshot with the batch
-// so subsequent edits to a worktree or report cannot change an accepted review.
+// Compatibility only for older threads that supply specialist reports. New runs need none.
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
@@ -25,7 +24,12 @@ function readReport(path, run, scope, ids) {
 
 export function ticketEvidence(flags, state, ticket, head, previous) {
   const i = flags.findIndex(flag => flag === '--review' || flag === '--routine');
-  if (i < 0 || !text(flags[i + 1]) || flags[i + 1].startsWith('--'))
+  if (i < 0) {
+    if (flags.some(f => !['--shared', '--unblocks', '--visual'].includes(f)))
+      throw new Error('unknown ticket option');
+    return {};
+  }
+  if (!text(flags[i + 1]) || flags[i + 1].startsWith('--'))
     throw new Error('provide --review <report> or --routine <reason> after triage');
   const [kind, value] = flags.splice(i, 2);
   if (flags.some(f => !['--shared', '--unblocks', '--visual'].includes(f)))
@@ -47,7 +51,7 @@ export function ticketEvidence(flags, state, ticket, head, previous) {
 export function batchEvidence(path, state, head) {
   const { pending, run, base, held } = state;
   if (path === '--reuse') {
-    const ticket = pending[0], r = ticket.review;
+    const ticket = pending[0], r = ticket?.review;
     if (pending.length !== 1 || !r || r.base !== base || ticket.sha !== head ||
         git('rev-parse', r.head + '^{tree}') !== git('rev-parse', head + '^{tree}'))
       throw new Error('cannot reuse review across tickets, changed baselines, edits or repairs');

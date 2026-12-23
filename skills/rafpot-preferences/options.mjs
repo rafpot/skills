@@ -13,7 +13,6 @@ const choices = {
   buildTicketsAdvisor: 'fable:medium neon:medium astra:medium opus:medium',
   build: 'opus neon',
   review: 'sol:xhigh opus neon',
-  structuralReview: 'opus fable neon',
   navigatorOrchestrate: 'fable neon astra',
   navigatorSession: 'neon fable sol:xhigh opus',
   design: 'opus fable neon',
@@ -92,7 +91,7 @@ export function suggestions(keys, models) {
 
 export function recommendations(options) {
   return Object.fromEntries(Object.entries(options).map(([key, choices]) => {
-    if (!Array.isArray(choices) || key === 'structuralReview') return [key, choices];
+    if (!Array.isArray(choices)) return [key, choices];
     if (key === 'review' || key === 'research') return [key, choices.slice(0, 2)];
     return [key, choices[0]];
   }));

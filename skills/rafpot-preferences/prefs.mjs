@@ -10,7 +10,7 @@
 //
 // Keys: buildTicketsOrchestrate, buildTicketsAdvisor, navigatorOrchestrate, navigatorSession,
 //       build, design, researchOrchestrate, researchOrchestrateAuto (one model each);
-//       review, research (a list of models); structuralReview (ordered, quota fallback only);
+//       review, research (a list of models);
 //       maxBuilders (a whole number from 1 to 10), maxSessions (1 to 5), queueMode (auto or conservative).
 // A model is {"provider": "<driverKind>", "model": "<model id>", "level": "<reasoning level>"}.
 //
@@ -39,7 +39,7 @@ import { countLimits } from './options.mjs';
 const VERSION = 1;
 const MODEL_KEYS = ['buildTicketsOrchestrate', 'buildTicketsAdvisor', 'navigatorOrchestrate', 'navigatorSession', 'build', 'design', 'researchOrchestrate', 'researchOrchestrateAuto'];
 const FROM_ORCHESTRATE = ['buildTicketsOrchestrate', 'navigatorOrchestrate']; // carry over a 1.0–1.3 `orchestrate`
-const LIST_KEYS = ['review', 'research', 'structuralReview'];
+const LIST_KEYS = ['review', 'research'];
 const NUMBER_KEYS = Object.keys(countLimits);
 const LIMIT_KEYS = [...NUMBER_KEYS, 'queueMode'];
 const KEYS = [...MODEL_KEYS, ...LIST_KEYS, ...LIMIT_KEYS];
@@ -61,7 +61,7 @@ const isCount = (key, n) => Number.isInteger(n) && n >= 1 && n <= countLimits[ke
 function valid(key, value) {
   if (MODEL_KEYS.includes(key)) return isModel(value);
   if (key === 'structuralReview') {
-    // A quota retry must advance to a distinct target. Preserve the user's order.
+    // Legacy lookup only. Never offer this field or validate it when saving current settings.
     return isList(value) && new Set(value.map(({ provider, model, level }) =>
       JSON.stringify([provider.trim(), model.trim(), level.trim()]))).size === value.length;
   }
@@ -178,7 +178,7 @@ async function main() {
     out(current());
   } else if (cmd === 'get') {
     if (!args.length) die(1, 'get needs at least one key: ' + KEYS.join(', '));
-    const unknown = args.filter((k) => !KEYS.includes(k));
+    const unknown = args.filter((k) => !KEYS.includes(k) && k !== 'structuralReview');
     if (unknown.length) die(1, `unknown key(s) ${unknown.join(', ')}; use ${KEYS.join(', ')}`);
     const prefs = current();
     out(snapshot(prefs, args));
@@ -195,7 +195,6 @@ async function main() {
     try { value = JSON.parse(raw); } catch (e) { die(1, `the value isn't valid JSON: ${e.message}`); }
     if (!valid(key, value)) {
       const shape = MODEL_KEYS.includes(key) ? '{"provider","model","level"}'
-        : key === 'structuralReview' ? 'an ordered non-empty list of distinct {"provider","model","level"} targets'
         : key === 'queueMode' ? '"auto" or "conservative"'
         : LIST_KEYS.includes(key) ? 'a non-empty list of {"provider","model","level"}' : `a whole number from 1 to ${countLimits[key]}`;
       die(1, `${key} must be ${shape}`);

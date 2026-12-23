@@ -10,20 +10,23 @@ The orchestrator runs `batch.mjs` from the integration checkout. It writes a sma
 
 | Command | Effect |
 | --- | --- |
-| `node batch.mjs start` | Start once on the integration branch and save the returned run ID. |
-| `node batch.mjs <run> add <ticket> (--review <report> or --routine <reason>) [--shared] [--unblocks] [--visual]` | Record HEAD after one merge. Significant shared changes, an immediately dispatchable dependent or the fifth ticket trigger verification. Use `--visual` for a verified visual-only exemption. |
-| `node batch.mjs <run> check` | Pin the current HEAD for a partial batch or after a repair. |
-| `node batch.mjs <run> fail <ticket>` | After isolating a regression, request repair or escalate after three attempts. |
-| `node batch.mjs <run> pass <checked-sha> <batch-report>` | Confirm technical success and the exact structural report. Close only `lastVerified`. Keep `held` work open. |
-| `node batch.mjs <run> pass <checked-sha> --reuse` | Confirm context is unchanged for an equivalent reviewed single-ticket batch. |
-| `node batch.mjs <run> repair <held-id> …` | Pin a new integrated structural repair for checks and a focused re-review after flushing unrelated work. |
-| `node batch.mjs <run> adjudicate <held-id> <checked-sha> <ruling>` | Record an independent ruling overturning a round-three hold on the checked code. |
-| `node batch.mjs <run> status` | Recover initial and current baselines, held and pending tickets, reports directory, verification SHA, repair attempts and totals. |
-| `node queue.mjs stats --run <run>` | Show waits by group, heavy checks that overlapped, failures during overlap and slow light checks for this run. |
+| `node batch.mjs start` | Start once in the integration checkout. Save the run ID and original `startSha`. |
+| `node batch.mjs <run> add <ticket> [--shared]` | Record HEAD immediately after merging one reviewed ticket. Five pending tickets pin the batch. Use `--shared` only when a sensitive dependency must clear before a ready consumer can start. |
+| `node batch.mjs <run> check [reason]` | Pin a partial batch or the corrected commit after a fix. Give a short reason such as `idle`, `sensitive` or `end`. |
+| `node batch.mjs <run> fail <ticket>` | Attribute a diagnosed failure requiring a fix to any ticket in this run, including a verified ticket. For a confirmed pre-existing blocker or cross-ticket fault use `--baseline` or `--integration` in place of the ID. |
+| `node batch.mjs <run> pass <checked-sha>` | Confirm all required checks passed on this clean pinned revision. Only `lastVerified` is eligible for closure. Repaired earlier tickets are never counted twice. |
+| `node batch.mjs <run> status` | Read baselines, trigger, pending work, next action, holds, repair and verification state without writing. |
+| `node queue.mjs stats --run <run>` | Show waits, failures during overlap and slow light checks. |
 
-Read [the review and evidence guide](STRUCTURAL-REVIEW.md) before using these commands. Structural evidence is scoped to a ticket or batch. The helper keeps the validated snapshot in the private run record. The orchestrator decides whether a trigger applies, checks the substance of each report and confirms any reuse is appropriate.
+The helper records boundaries. The orchestrator checks review evidence, runs tests, manages Git and updates the tracker. Use `status.next` before merging. **collect** allows another merge. **verify** means run checks at `checkSha`. **repair** means give the original builder the reproducer and `failedSha`. **escalate** signals three unsuccessful technical repairs and calls for investigation before a further fix. After a committed fix run `check` and verify again. A failure during final verification can use `fail` at the verified tip with no open batch. Its repair verification adds no tickets.
 
-The tracker records verification decisions. The orchestrator executes checks, validates the results and closes tickets. Pass `--run <run>` on each queued check, for example `node queue.mjs light --run <run> --label "42 unit" -- node --test tests/view.test.mjs`. Existing untagged calls still work.
+Give each queued check the same ID, for example `node queue.mjs light --run <run> --label "42 unit" -- node --test tests/view.test.mjs`.
+
+### Continuing an older run
+
+Keep the ID, integration checkout and original evidence. The current commands work with prior records. Reconcile pending reviews and approvals before passing any batch. Earlier reports stay on disk. Calls from older threads with `--routine`, `--review`, `--visual` or a report argument to `pass` still work. Supplied reports are checked under their original format. The old `--unblocks` flag alone no longer pins. Use `check sensitive` when necessary. Earlier runs with incomplete history expose `historyPartial`.
+
+Previously held tickets remain on hold. Finish unrelated pending work, fix the recorded problem, inspect the change and run `node batch.mjs <run> repair <held-id> …` at the corrected commit. Verify and pass that tip. No new specialist report is required. An existing third-round hold overturned by an explicit independent ruling can still use `adjudicate <held-id> <checked-sha> "<ruling>"` on the unchanged, clean, verified tip. Never clear a valid issue by relabelling it.
 
 ### Sharing this computer
 

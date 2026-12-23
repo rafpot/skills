@@ -1,105 +1,30 @@
-# Review brief: <work> (#N)
+# Review brief for <work> (#<ticket>)
 
-Written <date> for <N> independent reviewing model(s) (<model names>), each working alone. Find real problems in this batch, ranked S, P1 or P2
-and optionally P3, and reply with your own Markdown file in the format at the end.
+Review this change independently. Check what a real user can do, what could break and how the change fits the codebase.
 
-## 1. Context in brief
+## Scope and evidence
 
-<Two lines: what the app is, what this batch does.>
+- Users and normal scenarios: <who, scale and workflows>
+- Worktree, base and reviewed SHA: <absolute path and full commit IDs>
+- Sources: <ticket and comments, spec sections, design, decisions, standards, reference behaviour>
+- Requirements: <explicit user constraints, approved changes and deferrals with sources>
+- Builder choices open to challenge: <approach, trade-offs, existing alternatives and shared owners>
+- Related changes: <sibling implementations, pending consumers and affected contracts>
+- Evidence: <checks run on this SHA, visual evidence, missing and deferred checks>
+- Risks worth attention: <guarantees, failure cases, permissions, races and limits>
+- Architecture checklist: <absolute path to STRUCTURE.md>
+- Permitted focused checks: <commands, queue path and run ID when applicable>
 
-**Who uses it:** <the product's real users and how many they are, e.g. an invite-only group of at most 500 friends>
+Run `git log --oneline <base>..<reviewed-sha>` and `git diff <base>...<reviewed-sha>`. Inspect whole affected files and related implementations at that revision. Verify requirements against their sources. Check existing users for regressions, realistic failure paths, data integrity, permissions and coverage. Apply the architecture checklist. Search independently beyond the builder’s suggestions.
 
-- **Spec / plan / ticket:** <paths and sections; `gh issue view N --comments`>
-- **Reference behaviour:** <legacy files or prior implementation, if any>
-- **Conventions:** `AGENTS.md`, `CONTEXT.md`, ADRs <numbers>
-- **Worktree:** <absolute path>, branch <branch>
+Write only the assigned findings file. Never read another reviewer’s findings. No source edits, live services, deployments, commits or pushes. Use only the permitted focused checks.
 
-**User and spec requirements.** <Cite each explicit requirement, approved retirement, deferral and applicable ADR. Preserve those constraints. List outstanding product questions separately.>
+## Findings format
 
-**Builder choices open to challenge.** <List approaches, trade-offs, reasons for new modes and rejected alternatives. Check each independently against existing implementations and siblings.>
+Name your model, reviewed range and verdict. For each distinct issue give an ID, file and line, triggering scenario, expected and actual behaviour, evidence from code or tests, source for any claimed requirement, impact and smallest effective fix. Rank by practical consequence.
 
-**Reuse and ownership.** <What was searched, paths found, what is shared or intentionally separate, who owns each change, known consumers and any new shared patterns. Include the structural trigger assessment.>
+- **P1** — normal use breaks, an important guarantee fails, data is lost or someone gains unintended access.
+- **P2** — a limited defect, lost coverage, documented rule violation or concrete maintenance problem.
+- **P3** — optional minor observations. Skip speculation.
 
-## 2. What to review
-
-```sh
-git -C "<worktree>" log <base>..HEAD --oneline
-git -C "<worktree>" diff <base>...HEAD -- . <exclusions for generated files and lockfiles>
-```
-
-| Commit | What |
-| --- | --- |
-| `<sha>` | <summary> |
-
-**Checks at HEAD:** <checks run and their results. For build-tickets, distinguish targeted checks from pending batch checks.>
-
-<Any manual or deployed checks done, and what they showed.>
-
-## 3. Where to look hardest
-
-1. <guarantee, race, limit or edge case, with the files involved>
-
-Also apply the structural checklist at <absolute STRUCTURE.md path>. Search independently beyond these suggestions. Verify the actual default path in tests, token roles where applicable and cumulative changes to responsibilities across siblings. Flag any missed specialist trigger.
-
-## 4. Ground rules
-
-- **Read-only.** Don't edit, commit, push or comment on GitHub. Don't run deploys or anything that
-  calls a live external service.
-- You may run <permitted checks>, `git` and `gh issue view`. <When called from build-tickets, give the exact queue path and run ID for focused checks only. Read files and inspect diffs directly.>
-- Cite file and line for every code finding, and quote the plan, spec, ticket or reference file for
-  every behaviour finding.
-
-## 5. Severity
-
-Rank by what happens in practice, for the users named in section 1.
-
-- **S — structural blocker.** Demonstrate new or worsened structural harm. Include paths, overlapping owners or rules, impact, the smallest effective solution, its cost and why it pays off. Lost test coverage counts. Record unrelated inherited debt separately as report only.
-- **P1:** material. One of these holds: a real user would plausibly hit it in normal use, such as
-  wrong behaviour, a broken guarantee from the spec or ticket, or behaviour changed from the
-  reference without a decision; it loses or corrupts data; it lets someone do or see what they
-  shouldn't. Give the steps a real user would take to meet it. Must be fixed before the next batch.
-- **P2:** a real defect with limited reach, a documented standard broken, a missing test for a
-  guarantee, or misleading docs. Should be fixed soon.
-- **P3 (optional):** one line each. A theoretical race, synthetic or extreme inputs nobody produces
-  (such as multi-megabyte text fields or contrived clock jumps), polish on a path that already fails
-  safely, clarity, naming, small simplifications.
-
-Start with the diff in section 2. Inspect the whole changed files and related implementations. Prior behavioural defects belong in P2 or P3 unless they block this work, lose data or open a security hole. On a clean review list the checks and evidence under “Checked and fine”.
-
-## 6. Reply format
-
-Write your findings to the path named in your task (one file per reviewer; don't read any other reviewer's file):
-
-```md
-# Review findings: <work> (#N)
-
-Reviewer: <model>, <date>. Reviewed: <base>...<HEAD sha>.
-
-## Summary
-<3–5 sentences: verdict, count per severity, the most important issue.>
-
-## Structural review
-- <S-1, location, concrete harm, evidence, proposed change and cost/benefit>
-- <unchanged debt, report only>
-- <escalations and reasons, if any>
-
-## P1
-### P1-1 <short title>
-- **Where:** <file:line, commit, or doc section>
-- **What's wrong:** <the defect, concretely>
-- **Scenario:** <inputs/state → wrong outcome>
-- **Evidence:** <what you ran or read; quote it>
-- **Suggested fix:** <smallest fix>
-
-## P2
-### P2-1 …
-
-## P3 (optional)
-- <one line each>
-
-## Checked and fine
-- <areas examined and found sound>
-
-## Questions for the authors
-- <anything you couldn't decide without more context>
-```
+Include **Checked and fine** with what you actually inspected or ran, limitations and any **Questions for the authors**. Identify unrelated older problems separately. Evidence determines whether a fix is needed.

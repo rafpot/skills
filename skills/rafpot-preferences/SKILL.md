@@ -1,6 +1,6 @@
 ---
 name: rafpot-preferences
-description: Open Rafpot Preferences in the browser to choose models, reasoning, reviewer order, workload limits and local queue mode for rafpot skills. Also handles read-only settings lookups for navigator, build-tickets, outside-review, design-in-paper and research-panel, and direct setting commands. Never for app settings or the user's general preferences.
+description: Open Rafpot Preferences in the browser to choose models, reasoning, reviewers, workload limits and local queue mode for rafpot skills. Also handles read-only settings lookups for navigator, build-tickets, outside-review, design-in-paper and research-panel, and direct setting commands. Never for app settings or the user's general preferences.
 argument-hint: "[show | <key> [value]]"
 ---
 
@@ -21,8 +21,7 @@ node "<this skill's folder>/prefs.mjs" show
 | `navigatorOrchestrate` | one model | the thread running navigator (checked, not chosen: see below) |
 | `navigatorSession` | one model | the peer threads navigator opens for talk, design, prototype and user-task tickets |
 | `build` | one model | build-tickets' builders, navigator's agent tasks |
-| `review` | one or more models | ordinary outside reviewers |
-| `structuralReview` | ordered list, one active at a time | the independent structural reviewer for build-tickets and significant standalone outside-reviews |
+| `review` | one or more models | outside reviewers running in parallel |
 | `design` | one model | design-in-paper's drawing workers |
 | `research` | one or more models | research-panel's researchers (also for navigator's research tickets) |
 | `researchOrchestrate` | one model | a research panel the **user** started with `/research-panel` |
@@ -35,7 +34,7 @@ A model is `{"provider": "<driverKind>", "model": "<model id>", "level": "<reaso
 
 ## Suggestions
 
-The table reflects the presets in [options.mjs](options.mjs). The editor suggests the first available model and level for a single role, the first two available for a parallel panel, and the full available chain for structural review. Saved choices take precedence. The count defaults are five builders and three sessions.
+The table reflects the presets in [options.mjs](options.mjs). The editor suggests the first available model and level for a single role and the first two available for a parallel panel. Saved choices take precedence. The count defaults are five builders and three sessions.
 
 | Key | Pick | Options |
 |---|---|---|
@@ -45,7 +44,6 @@ The table reflects the presets in [options.mjs](options.mjs). The editor suggest
 | `navigatorSession` | one | Gemini 4 Neon High · Claude Fable 5.2 High · GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High |
 | `build` | one | Claude Opus 5.5 High (`claudeAgent`, `claude-opus-5-5`, `high`) · Gemini 4 Neon High |
 | `review` | several | GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High · Gemini 4 Neon High |
-| `structuralReview` | ordered chain | Claude Opus 5.5 High (`claudeAgent`, `claude-opus-5-5`, `high`) → Claude Fable 5.2 High (`claudeAgent`, `claude-fable-5-2`, `high`) → Gemini 4 Neon High (`antigravity`, `gemini-4-neon`, `high`) |
 | `design` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · Gemini 4 Neon High |
 | `research` | several | Claude Opus 5.5 High · GPT-6.2 Sol High (`codex`, `gpt-6.2-sol`, `high`) · GPT-6.1 Terra xHigh (`codex`, `gpt-6.1-terra`, `xhigh`) · Gemini 4 Neon High |
 | `researchOrchestrate` | one | Claude Fable 5.2 High · Claude Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
@@ -60,11 +58,7 @@ The table reflects the presets in [options.mjs](options.mjs). The editor suggest
 
 Missing `queueMode` means Automatic without writing a file or opening setup. An unreadable setting warns and keeps the queue at one. For a direct request, use `node prefs.mjs set queueMode '"conservative"'` or `node prefs.mjs set queueMode '"auto"'`. Never save a mode during Lookup.
 
-### Structural review order
-
-The editor offers available entries in the order above as one suggested chain. It also supports a single model or a custom ordered list. Save the exact approved order as a non-empty JSON array of distinct targets. An existing install missing this key can keep all other settings. Example command `/rafpot-preferences structuralReview opus 5.5 high, fable 5.2 high, neon 4 high`.
-
-Resolve the targets at preflight. Launch **one** fresh specialist on the first target, even if the same model has another role. Only an explicit quota or rate-limit failure authorizes the next listed target, in order, once each. Record attempts, reasons and the actual reviewer. Never use this chain as a parallel panel or change the saved order. Unavailable models, cancellation, crashes and missing reports are errors, not quota. On exhaustion hold affected work, report the blocker and keep independent work moving. Ordinary review and research settings are separate.
+Earlier settings for the separate structural reviewer are preserved on disk for older clients. Current skills ignore them. All configured code reviewers check behaviour and structure together.
 
 ## Using preferences
 
@@ -87,7 +81,7 @@ Wait for the result before starting dependent work. After Save or Done, look up 
 Only a thread talking to the user opens an editor or saves settings. For interactive setup, open the browser directly. Skip the chat questionnaire and T3 question forms.
 
 - `/rafpot-preferences` opens all sections with saved choices loaded. `/rafpot-preferences <key>` opens just that setting.
-- For `/outside-review setup` pass `review structuralReview`. For `/build-tickets setup` pass `buildTicketsOrchestrate buildTicketsAdvisor build review structuralReview design maxBuilders queueMode`. When another skill needs missing or invalid settings, pass only those keys.
+- For `/outside-review setup` pass `review`. For `/build-tickets setup` pass `buildTicketsOrchestrate buildTicketsAdvisor build review design maxBuilders queueMode`. When another skill needs missing or invalid settings, pass only those keys.
 - `/rafpot-preferences show` stays read-only. Summarize `prefs.mjs show` and give the path from `prefs.mjs path`.
 - An explicit key **and** value, such as `/rafpot-preferences review sol xhigh, neon high`, remains a direct edit. Resolve names and supported levels with `orchestrator_capabilities` (use `search` when needed), check counts are whole numbers within their range in the first table, then use `prefs.mjs set` once. For an ambiguous choice, open the focused editor.
 
@@ -105,7 +99,7 @@ node "<this skill's folder>/prefs.mjs" edit --catalog - <<'MODELS'
 MODELS
 ```
 
-3. Tell the user the editor is open. If automatic opening fails, give them the local session link printed on stderr. The user can search models, enter a custom provider, model ID and reasoning, reorder backups, or preview the recommended setup. **Review & save** shows the draft. Only **Save preferences** commits changes. **Done** confirms unchanged settings.
+3. Tell the user the editor is open. If automatic opening fails, give them the local session link printed on stderr. The user can search models, enter a custom provider, model ID and reasoning, or preview the recommended setup. **Review & save** shows the draft. Only **Save preferences** commits changes. **Done** confirms unchanged settings.
 4. Wait for the JSON result on stdout. On `saved`, re-read the relevant keys with `prefs.mjs get` and report changes briefly. The helper already saved the approved changes in one write. Never replay individual saves. Check any `custom` targets outside the supplied catalog with `orchestrator_capabilities` search before using them. If unavailable, say which saved choice needs attention and offer a focused edit. Never substitute. On `cancelled` or `expired`, leave preferences alone and pause dependent setup. Closing the tab discards its draft. A session expires after two hours of inactivity.
 5. If no browser is available or the user explicitly wants text setup, use the table above with available models and supported levels. Accept typed choices or lists and validate before using `set`. On exit code 2, report the file error. Never overwrite a broken or newer file.
 
@@ -115,7 +109,7 @@ Skills accept values typed after their command for one run only, without saving 
 
 - `orchestrate <model> <level>` (the orchestrator of the skill being run), `advisor <model> <level>` (for `build-tickets`' in-spec question subagent), `builder <model> <level>`, `design <model> <level>`;
 - for `navigator`: `session-model <model> <level>` (its sessions);
-- `reviewers <model> <level>, …`, `structural <model> <level>, …` (the ordered structural review chain) and `research <model> <level>, …`;
+- `reviewers <model> <level>, …` and `research <model> <level>, …`;
 - for `research-panel`: `lead <model> <level>` (the panel's orchestrator, whichever of the two keys applies) and `models <model> <level>, …` (its researchers, in place of `research`);
 - `builders <n>` and `sessions <n>`.
 
@@ -128,7 +122,7 @@ They take precedence over saved values. A typed model with no level gets the lev
 - **The two shapes:**
   - `delegate_task` takes `target: { "providerInstanceId": <instance>, "model": <model>, "options": { <reasoning option>: <level> } }`.
   - `t3_thread_launch` takes `modelSelection: { "provider": <driverKind>, "instanceId": <instance>, "model": <model>, "options": { <reasoning option>: <level> } }`.
-- **Unavailable models.** If a model or level isn't available, stop and say which one. Never substitute another model, level or provider. The approved structural chain only handles runtime quota or rate limits on an available model.
+- **Unavailable models.** If a model or level isn't available, stop and say which one. Never substitute another model, level or provider.
 
 ## The orchestrator check
 

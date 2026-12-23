@@ -12,7 +12,6 @@ const paths = {
   summary: 'M3 6l1.7 1.7L8 4m-5 8 1.7 1.7L8 10m-5 8 1.7 1.7L8 16 M12 6h9m-9 6h9m-9 6h9',
   check: 'm4 12 5 5 11-11', close: 'm6 6 12 12M6 18 18 6',
   next: 'M4 12h16m-7-7 7 7-7 7', back: 'M20 12H4m7-7-7 7 7 7',
-  up: 'M12 20V4M5 11l7-7 7 7', down: 'M12 4v16m-7-7 7 7 7-7',
   expand: 'm7 10 5 5 5-5', plus: 'M5 12h14M12 5v14',
   sparkle: 'M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6',
   search: 'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5',
@@ -38,7 +37,6 @@ const roleInfo = {
   buildTicketsAdvisor: ['Advisor', 'Answers questions that come up during a build.'],
   build: ['Builder', 'Writes and tests code for each ticket.'],
   review: ['Code reviewers', 'Each reviewer checks the same changes independently.'],
-  structuralReview: ['Structural review', 'Only the first reviewer runs. The next takes over if a quota or rate limit is reached.'],
   navigatorOrchestrate: ['Navigator', 'Plans the route and coordinates sessions.'],
   navigatorSession: ['Session lead', 'Runs individual design, prototype and planning sessions.'],
   design: ['Design worker', 'Draws screens and flows in Paper.'],
@@ -51,13 +49,13 @@ const roleInfo = {
 };
 const sections = [
   ['Build tickets', 'build', ['buildTicketsOrchestrate', 'buildTicketsAdvisor', 'build']],
-  ['Code review', 'review', ['review', 'structuralReview']],
+  ['Code review', 'review', ['review']],
   ['Navigator & design', 'navigate', ['navigatorOrchestrate', 'navigatorSession', 'design']],
   ['Research panel', 'research', ['research', 'researchOrchestrate', 'researchOrchestrateAuto']],
   ['Workload limits', 'limits', ['queueMode', 'maxBuilders', 'maxSessions']],
   ['Review & save', 'summary', []],
 ];
-const multiple = key => ['review', 'research', 'structuralReview'].includes(key);
+const multiple = key => ['review', 'research'].includes(key);
 const isCount = key => Object.hasOwn(countLimits, key);
 const isLimit = key => isCount(key) || key === 'queueMode';
 const modes = { auto: 'Automatic', conservative: 'Conservative' };
@@ -150,19 +148,15 @@ function effortControl(t, id, title) {
 
 function modelRow(key, t, index, list) {
   const id = key + ':' + index;
-  const chain = key === 'structuralReview';
   const title = roleInfo[key][0] + (multiple(key) ? ' ' + (index + 1) : '');
   const caption = t ? name(t) : 'Choose a model';
   const model = button('model:' + id, mark(t) + `<span class="clip">${esc(caption)}</span>` + icon('expand'),
     'field model', `aria-label="${title} model, ${esc(caption)}" title="${esc(t ? t.provider + ' / ' + t.model : caption)}"`);
-  const order = chain && t ? `<span class="position" title="${index ? 'Backup ' + index : 'Primary'}">${index + 1}</span>` : '';
   const tools = [];
-  if (chain && index > 0) tools.push(compact('up:' + id, 'up', 'Move reviewer ' + (index + 1) + ' up'));
-  if (chain && index < list.length - 1) tools.push(compact('down:' + id, 'down', 'Move reviewer ' + (index + 1) + ' down'));
   if (multiple(key) && list.length > 1) tools.push(compact('remove:' + id, 'close', 'Remove ' + title));
   const unknown = t && !known(t)?.levels.includes(t.level);
   return `<div class="pair ${t ? '' : 'empty'}">
-    ${order}${model}${t ? effortControl(t, id, title) : ''}
+    ${model}${t ? effortControl(t, id, title) : ''}
     ${tools.length ? `<div class="tools">${tools.join('')}</div>` : ''}
     </div>${unknown ? '<p class="notice">Outside this list · T3 will check availability before use.</p>' : ''}`;
 }
@@ -194,7 +188,7 @@ function role(key) {
       ${invalid.includes(key) ? '<p class="notice">Your saved value is invalid. Check its replacement before saving.</p>' : ''}
       ${key === 'queueMode' ? modeControl(value) : isCount(key) ? count : list.length ? list.map((t, i) => modelRow(key, t, i, list)).join('') : modelRow(key, null, 0, [])}
       ${multiple(key) && list.length ? button('model:' + key + ':' + list.length,
-        icon('plus') + (key === 'structuralReview' ? 'Add backup' : key === 'review' ? 'Add reviewer' : 'Add researcher'), 'add quiet') : ''}
+        icon('plus') + (key === 'review' ? 'Add reviewer' : 'Add researcher'), 'add quiet') : ''}
     </div>`;
 }
 
@@ -431,12 +425,10 @@ $('shell').onclick = event => {
   if (action === 'count') put(key, i, target.dataset.action);
   if (action === 'suggest') put(key, recommended[key], key === 'queueMode' ? 'mode:auto' : isCount(key) ? `count:${key}:${recommended[key]}` : `model:${key}:0`);
   if (action === 'restore') put(key, values[key], 'edit:' + steps.findIndex(([, , group]) => group.includes(key)));
-  if (['remove', 'up', 'down'].includes(action)) {
+  if (action === 'remove') {
     const list = [...draft[key]];
-    const [item] = list.splice(i, 1);
-    const to = action === 'remove' ? Math.min(i, list.length - 1) : i + (action === 'up' ? -1 : 1);
-    if (action !== 'remove') list.splice(to, 0, item);
-    put(key, list, `model:${key}:${to}`);
+    list.splice(i, 1);
+    put(key, list, `model:${key}:${Math.min(i, list.length - 1)}`);
   }
 };
 

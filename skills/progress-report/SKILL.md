@@ -9,7 +9,7 @@ Show where the work this conversation is running stands, as the page `render.mjs
 
 1. **Count.** Take every item of the work, ones added later included, and put each in exactly one state:
    - **done** means complete. For `build-tickets` code tickets, require a passing batch. For design tickets, require approval and resolved feedback.
-   - **verifying** means **Merged · awaiting verification**. Keep pending code tickets here through any repairs. They stay out of the done count and do not unblock dependents.
+   - **verifying** means **Merged · awaiting verification**. Keep pending code tickets here through any repairs. Safe dependents may start early. Neither early work nor an unverified prerequisite counts as done. Preserve unresolved acceptance and approval gates.
    - **waiting**: it cannot move until the user approves or decides something;
    - **building**: someone is working on it now;
    - **not-started**: everything else, items blocked by other work included.

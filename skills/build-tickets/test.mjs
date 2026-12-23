@@ -411,7 +411,7 @@ function integration(dir) {
   const call = (...args) => invoke(run, ...args);
   const add = (id, ...flags) => {
     commit(id);
-    return call('add', id, '--routine', 'local change', ...flags);
+    return call('add', id, ...flags);
   };
   let seq = 0;
   const report = (overrides = {}) => {
@@ -425,7 +425,7 @@ function integration(dir) {
     }));
     return path;
   };
-  const pass = sha => call('pass', sha, report());
+  const pass = sha => call('pass', sha);
   return { call, add, commit, git, pass, report, run, startSha };
 }
 
@@ -437,7 +437,8 @@ await test('five staggered merges trigger verification, and only a pass on the p
     assert.equal(state.totals.verifiedTickets, 0);
   }
   assert.throws(() => call('pass', git('rev-parse', 'HEAD')), /missing verification/);
-  const ready = add('5', '--visual');
+  const ready = add('5');
+  assert.equal(ready.trigger, 'five');
   assert.equal(ready.next, 'verify');
   assert.equal(ready.pending.length, 5);
   assert.throws(() => call('add', '6'), /finish the current batch/);
@@ -452,32 +453,87 @@ await test('five staggered merges trigger verification, and only a pass on the p
   rmSync(join(d, 'change'));
   const passed = pass(revised);
   assert.deepEqual(passed.lastVerified, ['1', '2', '3', '4', '5']);
-  assert.deepEqual(passed.totals, { verifiedTickets: 5, batches: 1, visualOnly: 1, autoRepairedBatches: 0 });
+  assert.deepEqual(passed.totals, { verifiedTickets: 5, batches: 1, visualOnly: 0, autoRepairedBatches: 0 });
   assert.deepEqual(call('status').pending, []);
   assert.throws(() => call('add', '3'), /already recorded/);
   assert.equal(git('status', '--porcelain'), '');
 });
 
-await test('shared changes, waiting dependents and the final partial batch all trigger early verification', d => {
+await test('ordinary dependents keep collecting, sensitive blockers and the final partial batch pin', d => {
   const { add, call, git, pass } = integration(d);
-  for (const flag of ['--shared', '--unblocks']) {
-    const ready = add('ticket' + flag, flag);
-    assert.equal(ready.next, 'verify');
-    pass(ready.checkSha);
-  }
-  add('last');
-  const ready = call('check');
+  assert.equal(add('ready', '--routine', 'old caller', '--unblocks').next, 'collect');
+  assert.throws(() => call('add', 'invalid', '--mystery'), /unknown/);
+  const ready = add('unlocks-protected', '--shared');
   assert.equal(ready.next, 'verify');
-  assert.equal(pass(ready.checkSha).totals.batches, 3);
+  assert.equal(ready.trigger, 'sensitive');
+  assert.deepEqual(pass(ready.checkSha).lastVerified, ['ready', 'unlocks-protected']);
+  add('last');
+  const end = call('check', 'idle');
+  assert.equal(end.next, 'verify');
+  assert.equal(call('status').trigger, 'idle');
+  const done = pass(end.checkSha);
+  assert.equal(done.totals.batches, 2);
+  assert.equal(done.trigger, null);
   assert.throws(() => call('check'), /no pending/);
   git('switch', '-c', 'unrelated');
   assert.throws(() => call('status'), /integration branch/);
 });
 
+await test('a pinned correction cannot be replaced with a sibling fix', d => {
+  const { add, call, commit, git } = integration(d);
+  const failed = add('one', '--shared').checkSha;
+  call('fail', 'one');
+  const fixed = commit('first correction');
+  call('check');
+  git('branch', '-m', 'corrected');
+  git('switch', '-c', 'integration', failed);
+  commit('unrelated correction');
+  assert.throws(() => call('check'), /merge-base/);
+  assert.equal(call('status').checkSha, fixed);
+});
+
+await test('repair a past ticket without closing it twice, even after the final batch', d => {
+  const { add, call, commit, pass, startSha, run } = integration(d);
+  pass(add('first', '--shared').checkSha);
+  const second = add('second', '--shared').checkSha;
+  assert.throws(() => call('fail', 'unknown'), /isolate/);
+  assert.equal(call('fail', 'first').next, 'repair');
+  assert.throws(() => call('check'), /fix/);
+  assert.throws(() => call('pass', second), /stale/);
+  const fixed = commit('repair first');
+  assert.equal(call('check').checkSha, fixed);
+  const verified = pass(fixed);
+  assert.deepEqual(verified.lastVerified, ['second']);
+  assert.equal(verified.startSha, startSha);
+  assert.equal(verified.totals.verifiedTickets, 2);
+  assert.equal(call('fail', 'first').next, 'repair');
+  assert.throws(() => call('add', 'third'), /finish/);
+  const final = commit('repair final check');
+  call('check');
+  assert.throws(() => call('pass', final, '--reuse'), /cannot reuse review/);
+  const done = pass(final);
+  assert.deepEqual(done.lastVerified, []);
+  assert.equal(done.base, final);
+  assert.equal(done.totals.verifiedTickets, 2);
+  const { verified: batches } = JSON.parse(readFileSync(join(d, '.git', 'rafpot-build-tickets', run + '.json')));
+  assert.deepEqual(batches.map(b => b.repairs), [[], ['first'], ['first']]);
+  assert.deepEqual(batches.map(b => b.trigger), ['sensitive', 'sensitive', 'final']);
+});
+
+await test('record a diagnosed baseline fault without blaming an unrelated ticket', d => {
+  const { add, call, commit, pass } = integration(d);
+  add('a');
+  assert.throws(() => call('fail', '--baseline'), /isolate/);
+  call('check');
+  assert.equal(call('fail', '--baseline').next, 'repair');
+  commit('fix the failing fixture');
+  assert.deepEqual(pass(call('check').checkSha).lastVerified, ['a']);
+});
+
 await test('repair attempts stay in the same batch and escalate after three without closing tickets', d => {
   const { add, call, commit, pass } = integration(d);
   add('a');
-  const ready = add('b', '--unblocks');
+  const ready = add('b', '--shared');
   assert.throws(() => call('fail', 'unrelated'), /isolate/);
   assert.equal(call('fail', 'a').next, 'repair');
   assert.throws(() => call('pass', ready.checkSha), /stale/);
@@ -503,20 +559,20 @@ await test('repair attempts stay in the same batch and escalate after three with
   assert.equal(result.totals.verifiedTickets, 3);
 });
 
-await test('require evidence for the right run, ticket set, checked range and reviewer, even on clean reports', d => {
+await test('old callers supplying reports still get validation against the run, tickets and pinned range', d => {
   const { add, call, report, startSha, commit } = integration(d);
-  const { checkSha } = add('one', '--unblocks');
-  assert.throws(() => call('pass', checkSha), /report/);
-  assert.throws(() => call('pass', checkSha, '--reuse'), /reuse/);
+  const { checkSha } = add('one', '--shared');
+  assert.ok(checkSha);
+  assert.throws(() => call('pass', checkSha, '--reuse'), /cannot reuse review/);
   for (const change of [{ run: 'other' }, { scope: 'ticket' }, { tickets: ['two'] }, { tickets: [] },
     { base: checkSha }, { head: startSha }, { checked: [] }, { reviewer: '' }, { round: 4 },
     { summary: ' ' }, { holds: [{ ticket: 'two', reason: 'wrong ticket' }] }]) {
-    assert.throws(() => call('pass', checkSha, report(change)), /review/);
+    assert.throws(() => call('pass', checkSha, report(change)), /batch: (review|stale review)/);
   }
   const old = report();
   commit('fix');
   const { checkSha: revised } = call('check');
-  assert.throws(() => call('pass', revised, old), /review/);
+  assert.throws(() => call('pass', revised, old), /stale review range/);
   assert.equal(call('status').pending.length, 1);
   assert.deepEqual(call('pass', revised, report()).lastVerified, ['one']);
 });
@@ -525,7 +581,6 @@ await test('reuse a single pre-merge review only for the same work and baseline'
   const { add, call, commit, git, startSha, report, pass } = integration(d);
   const ticket = { scope: 'ticket', tickets: ['a'], base: startSha };
   const head = commit('a');
-  assert.throws(() => call('add', 'a'), /routine|review/);
   assert.throws(() => call('add', 'a', '--review', report({ ...ticket, head: startSha })), /review/);
   assert.throws(() => call('add', 'a', '--review', report({ ...ticket, holds: [{ ticket: 'a', reason: 'duplicate' }] })), /hold/);
   call('add', 'a', '--shared', '--review', report(ticket));
@@ -576,7 +631,7 @@ await test('a merge commit can reuse the reviewed tree, but a later edit require
 await test('structural holds survive later batches, leave unrelated work free and need focused re-verification', d => {
   const { add, call, commit, report, pass, startSha } = integration(d);
   add('owner');
-  const { checkSha } = add('independent', '--unblocks');
+  const { checkSha } = add('independent', '--shared');
   const holds = [{ ticket: 'owner', reason: 'duplicate shared logic' }];
   const split = call('pass', checkSha, report({ holds }));
   assert.deepEqual(split.lastVerified, ['independent']);
@@ -598,7 +653,7 @@ await test('structural holds survive later batches, leave unrelated work free an
   assert.deepEqual(done.held, []);
 });
 
-await test('review limits follow the held ticket and are separate from technical retries', d => {
+await test('legacy holds can be fixed without another review counter and cannot be cleared by an unrelated pass', d => {
   const { add, call, commit, report } = integration(d);
   const head = add('a', '--shared').checkSha;
   const holds = [{ ticket: 'a', reason: 'still duplicated' }];
@@ -609,8 +664,12 @@ await test('review limits follow the held ticket and are separate from technical
   assert.deepEqual(blocked.repairs, []);
   assert.deepEqual(blocked.lastVerified, []);
   assert.equal(blocked.totals.verifiedTickets, 0);
-  assert.throws(() => call('repair', 'a'), /escalate/);
-  assert.equal(add('other').next, 'collect');
+  const other = add('other', '--shared');
+  assert.equal(call('pass', other.checkSha).held.length, 1);
+  assert.throws(() => call('repair', 'a'), /commit/);
+  const repaired = commit('correct duplicate');
+  call('repair', 'a');
+  assert.deepEqual(call('pass', repaired).lastVerified, ['a']);
 });
 
 await test('a third-round ruling cannot release an unrelated hold or approve unverified code', d => {
@@ -638,7 +697,7 @@ await test('a third-round ruling cannot release an unrelated hold or approve unv
   assert.equal(state.totals.verifiedTickets, 2);
 });
 
-await test('reloading a v1.9 batch keeps earlier completions and requires evidence for pending work', d => {
+await test('reloading a v1.9 batch keeps earlier completions and verifies pending work without a new report', d => {
   const { call, add, pass, run } = integration(d);
   const base = add('old', '--shared').checkSha;
   pass(base);
@@ -651,11 +710,27 @@ await test('reloading a v1.9 batch keeps earlier completions and requires eviden
   delete state.pending[0].routine;
   writeFileSync(path, JSON.stringify(state));
   assert.equal(call('status').historyPartial, true);
-  assert.throws(() => call('pass', head), /report/);
   const done = pass(head);
   assert.equal(done.startSha, base);
   assert.equal(done.totals.verifiedTickets, 2);
-  assert.equal(done.reviews.batchReports, 1);
+  assert.equal(done.reviews.batchReports, 0);
+});
+
+await test('resume v1.14 pending work with both forms of evidence and preserve its original reports', d => {
+  const { call, report, commit, run, startSha } = integration(d);
+  commit('one');
+  const evidence = report({scope: 'ticket', tickets: ['one'], base: startSha});
+  call('add', 'one', '--review', evidence);
+  const head = commit('two');
+  call('add', 'two', '--routine', 'old caller', '--visual', '--shared');
+  const file = join(d, '.git', 'rafpot-build-tickets', run + '.json');
+  const old = JSON.parse(readFileSync(file));
+  delete old.trigger;
+  writeFileSync(file, JSON.stringify(old));
+  assert.equal(call('status').checkSha, head);
+  assert.deepEqual(JSON.parse(readFileSync(file)), old);
+  assert.deepEqual(call('pass', head).lastVerified, ['one', 'two']);
+  assert.deepEqual(JSON.parse(readFileSync(file)).verified[0].tickets, old.pending);
 });
 
 console.log(`All ${passed} tests passed.`);

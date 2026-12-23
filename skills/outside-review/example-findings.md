@@ -9,11 +9,11 @@ Reviewer: gpt-6.2-sol, 3 March 2026. Reviewed: 1a2b3c4...9f8e7d6.
 
 ## Summary
 
-I found **1 structural blocker, 1 P1 and 1 P2**. The P1 matters most: an invite link can be redeemed twice when two people open it at the same moment, which takes the club past its member cap. The P2 is a missing test for the cap itself. All 412 tests, the type check, lint and the build pass.
+I found **one P1 and two P2s**. The P1 affects club capacity because an invite link can be redeemed twice when two people open it at the same moment, which takes the club past its member cap. The tests also miss the cap boundary and the new default screen. The builder reported 412 tests passing and clean type, lint and build checks before the new reproduction.
 
-## Structural review
+## Coverage
 
-**S-1 — the new default is no longer exercised.** The ticket makes the pending list the default. `tests/invites/open.ts:14` now clicks “All” in the common setup, so every test in `tests/invites/list.spec.ts:20–95` would still pass with an empty pending screen. Move the switch into the tests that need “All” and assert the pending rows directly after navigation in one test. This adds one explicit setup step for the alternate path and restores coverage without duplicating the suite.
+**P2-2 — the new default is no longer exercised.** The ticket makes the pending list the default. `tests/invites/open.ts:14` now clicks “All” in the common setup, so every test in `tests/invites/list.spec.ts:20–95` would still pass with an empty pending screen. Move the switch into the tests that need “All” and assert the pending rows directly after navigation in one test. This adds one explicit setup step for the alternate path and restores coverage without duplicating the suite.
 
 **Report only.** The untouched export screens each build the same column list. This work does not affect either copy.
 
@@ -32,14 +32,10 @@ I found **1 structural blocker, 1 P1 and 1 P2**. The P1 matters most: an invite 
 ### P2-1 The member cap has no test at its boundary
 
 - **Where:** `src/server/clubs/cap.ts:12`; no test in `tests/clubs/`.
-- **What's wrong:** The plan's guarantee "a club never exceeds 50 members" (`docs/plans/invites.md:88`) has no test at 49 → 50 → 51. The comparison uses `<=`, which is correct today, but nothing would catch an off-by-one later.
-- **Scenario:** Not reachable today; a later refactor to `<` would silently allow 51.
+- **What's wrong:** The plan's guarantee "a club never exceeds 50 members" (`docs/plans/invites.md:88`) has no test at 49 → 50 → 51. The code admits a new member when `currentCount < 50`, but nothing checks the boundary.
+- **Scenario:** Changing the comparison to `<=` would silently allow 51.
 - **Evidence:** `grep -rn "50\|cap" tests/clubs/` finds no boundary case.
 - **Suggested fix:** Add one test that joins the 50th member successfully and refuses the 51st.
-
-## P3 (optional)
-
-- `redeem.ts:52` logs the full invite token; logging the invite id would be enough.
 
 ## Checked and fine
 
@@ -47,7 +43,7 @@ I found **1 structural blocker, 1 P1 and 1 P2**. The P1 matters most: an invite 
 - Expired and revoked links are refused before any write, with the copy the ticket specifies.
 - The waitlist keeps its order across restarts, and promoting from it respects the cap.
 - Admin screens check the admin role on the server, not only in the UI.
-- Fresh checks: `pnpm test` **412 passed**; `pnpm check` **0 errors**; `pnpm lint` **clean**; `pnpm build` **passed**.
+- I inspected the builder’s recorded checks and ran the focused invite tests with a local test database.
 - No files were edited apart from this findings file. Nothing was committed or pushed, and no live service was called.
 
 ## Questions for the authors

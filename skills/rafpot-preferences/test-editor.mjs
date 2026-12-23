@@ -25,12 +25,9 @@ const models = catalog({ providers: [p, { ...p, driverKind: 'disabled', canRunCh
 assert.equal(models.length, 1);
 assert.ok(!JSON.stringify(models).includes('private-instance'));
 assert.deepEqual(recommendations(suggestions(['review', 'research'], models)), { research: [{ ...sol, level: 'high' }] });
-assert.deepEqual(recommendations(suggestions(['review', 'structuralReview'], catalog(rows))), {
-  review: [sol, opus], structuralReview: [opus, { ...opus, model: 'claude-fable-5-2' },
-    { provider: 'antigravity', model: 'gemini-4-neon', level: 'high' }],
-});
+assert.deepEqual(recommendations(suggestions(['review'], catalog(rows))), { review: [sol, opus] });
 assert.throws(() => catalog([['codex', 'gpt', []]]));
-console.log('ok   editor filters by provider, model and level and preserves structural order');
+console.log('ok   editor filters by provider, model and level and recommends two reviewers');
 
 async function test(title, keys, fn) {
   const dir = mkdtempSync(join(tmpdir(), 'preferences-editor-'));
@@ -69,8 +66,9 @@ await test('local sessions reject foreign requests and stale tabs, cancel writes
   assert.equal((await fetch(url.origin + '/settings')).status, 403);
   assert.equal((await request('/settings', null, { Origin: 'https://example.org' })).status, 403);
   const initial = await request('/settings');
-  assert.equal(initial.keys.length, 14);
-  assert.equal(Object.keys(recommendations(suggestions(initial.keys, initial.models))).length, 14);
+  assert.equal(initial.keys.length, 13);
+  assert.equal(Object.keys(recommendations(suggestions(initial.keys, initial.models))).length, initial.keys.length);
+  assert.ok(!initial.keys.includes('structuralReview'));
   const watching = request('/watch', { revision: initial.revision });
   const { revision } = await request('/settings');
   assert.ok(['replaced', 409].includes((await watching).status));
@@ -97,24 +95,24 @@ await test('workload mode defaults without a migration and saves only a valid mo
     return result;
   });
 
-await test('scoped save validates every change and preserves unrelated concurrent edits', ['build', 'maxBuilders', 'structuralReview'],
+await test('scoped save validates every change and preserves unrelated concurrent edits', ['build', 'maxBuilders', 'review'],
   async ({ file, prefs, request }) => {
-    writeFileSync(file, JSON.stringify({ version: 1, keep: true, models: { design: opus } }));
+    writeFileSync(file, JSON.stringify({ version: 1, keep: true, models: { design: opus, structuralReview: { stale: true } } }));
     const { revision, keys, values } = await request('/settings');
-    assert.deepEqual(keys, ['build', 'maxBuilders', 'structuralReview']);
+    assert.deepEqual(keys, ['build', 'maxBuilders', 'review']);
     assert.deepEqual(values, {});
     const save = changes => request('/save', { revision, changes });
-    for (const changes of [{ design: sol }, { build: opus, maxBuilders: 0 }, { build: { ...sol, level: 'unlisted' } },
-      { structuralReview: [opus, opus] }, { structuralReview: [] }, { build: [opus] }, { build: null }]) {
+    for (const changes of [{ structuralReview: [opus] }, { design: sol }, { build: opus, maxBuilders: 0 }, { build: { ...sol, level: 'unlisted' } },
+      { review: [opus, opus] }, { review: [] }, { build: [opus] }, { build: null }]) {
       assert.equal((await save(changes)).status, 400);
     }
-    assert.deepEqual(prefs('show').models, { design: opus });
+    assert.deepEqual(prefs('show').models, { design: opus, structuralReview: { stale: true } });
     prefs('set', 'maxSessions', '2');
-    const changes = { build: custom, maxBuilders: 4, structuralReview: [sol, opus] };
+    const changes = { build: custom, maxBuilders: 4, review: [sol, opus] };
     const response = await save(changes);
     assert.equal(response.status, 'saved');
     assert.deepEqual(prefs('show'), { version: 1, keep: true, maxSessions: 2, maxBuilders: 4,
-      models: { design: opus, build: custom, structuralReview: [sol, opus] } });
+      models: { design: opus, structuralReview: { stale: true }, build: custom, review: [sol, opus] } });
     return { status: 'saved', saved: Object.keys(changes), custom: [custom] };
   });
 
@@ -167,7 +165,7 @@ if (process.argv.includes('--browser')) {
   const engine = process.env.BROWSER_ENGINE || 'chromium';
   const browser = await createRequire(import.meta.url)('playwright')[engine].launch();
   try {
-    await test(engine + ' · live appearance, keyboard, add, reorder, custom, undo, navigation and persistence', [],
+    await test(engine + ' · live appearance, keyboard, add, remove, custom, undo, navigation and persistence', [],
       async ({ url, file, prefs }) => {
         const page = await browser.newPage({ colorScheme: 'light', viewport: { width: 1280, height: 800 } });
         page.setDefaultTimeout(5000);
@@ -210,7 +208,7 @@ if (process.argv.includes('--browser')) {
         assert.equal(await field.innerText(), 'Extra high');
         assert.ok(await field.evaluate(el => el === document.activeElement));
         await press('Control+Enter');
-        await click('up:structuralReview:1');
+        assert.equal(await page.locator('#role-structuralReview').count(), 0);
         await click('remove:review:1');
         await click('model:review:1');
         await find('#search').fill('neon');
@@ -245,13 +243,13 @@ if (process.argv.includes('--browser')) {
         await click('next');
         await page.getByText('Preferences saved').waitFor();
         const saved = prefs('show');
-        assert.equal(Object.keys(saved.models).length, 11);
+        assert.equal(Object.keys(saved.models).length, 10);
         assert.equal(saved.maxBuilders, 10);
         assert.equal(saved.queueMode, 'conservative');
         assert.deepEqual(saved.models.build, sol);
         assert.deepEqual(saved.models.design, custom);
         assert.equal(saved.models.review[1].model, 'gemini-4-neon');
-        assert.deepEqual(saved.models.structuralReview[1], opus);
+        assert.ok(!('structuralReview' in saved.models));
         assert.deepEqual(errors, []);
         return { status: 'saved', saved: Object.keys(saved.models).concat('maxBuilders', 'maxSessions', 'queueMode'), custom: [custom] };
       });
@@ -276,7 +274,7 @@ if (process.argv.includes('--browser')) {
         return { status: 'saved', saved: [], custom: [] };
       });
 
-    await test(engine + ' · mobile setup retains existing settings and exposes all reasoning controls', ['review', 'structuralReview', 'maxSessions'],
+    await test(engine + ' · mobile setup retains existing settings and exposes all reasoning controls', ['review', 'maxSessions'],
       async ({ url, prefs, file }) => {
         prefs('set', 'review', JSON.stringify([opus, sol]));
         const original = readFileSync(file, 'utf8');
@@ -287,7 +285,7 @@ if (process.argv.includes('--browser')) {
         assert.match(await page.locator('.model').first().innerText(), /Opus/);
         for (const width of [320, 390, 600, 768, 1024]) {
           await page.setViewportSize({ width, height: 780 });
-          assert.ok(await page.locator('.effort').evaluateAll(items => items.length === 5 && items.every(el => el.offsetWidth >= 100)));
+          assert.ok(await page.locator('.effort').evaluateAll(items => items.length === 2 && items.every(el => el.offsetWidth >= 100)));
           assert.ok(await page.evaluate(() => ['body', '#scroll', 'aside'].every(s => {
             const e = document.querySelector(s);
             return e.scrollWidth <= e.clientWidth;

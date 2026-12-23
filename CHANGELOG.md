@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.17.0 (2026-12-23)
+
 - A heavy check can start after two light checks on a healthy strong machine, with the same three-job ceiling. A temporary macOS launcher separates new submissions from the builder session. Builders stay with outstanding checks, and orchestrators check for interruptions before recovering work.
 
 - Build tickets reserves room for quick checks on strong machines, adjusts slow checks using recent durations and shares turns across projects. Compatible checks can pass a blocked job once. Repeated overlapping failures temporarily reduce concurrency.

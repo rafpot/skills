@@ -4,6 +4,10 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- Build tickets reserves room for quick checks on strong machines, adjusts slow checks using recent durations and shares turns across projects. Compatible checks can pass a blocked job once. Repeated overlapping failures temporarily reduce concurrency.
+- Builders can reconnect to running checks and collect private results after a terminal closes. Changed commits or local edits invalidate a pass. Verified results expire after 24 hours. Reload and progress reporting use job IDs to distinguish live work from missing checks.
+- Queue status and run statistics explain waits and track quick starts. The optional T3 Load dashboard can read these records locally.
+
 ## 1.16.0 (2026-12-23)
 
 - **Build Tickets** checks for missing results when a builder finishes or a run resumes. The original builder collects live results and finishes missing checks. A passing isolated retry alone cannot clear a required suite failure.

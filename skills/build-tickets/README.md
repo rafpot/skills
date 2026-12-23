@@ -20,7 +20,17 @@ The orchestrator runs `batch.mjs` from the integration checkout. It writes a sma
 
 The helper records boundaries. The orchestrator checks review evidence, runs tests, manages Git and updates the tracker. Use `status.next` before merging. **collect** allows another merge. **verify** means run checks at `checkSha`. **repair** means give the original builder the reproducer and `failedSha`. **escalate** signals three unsuccessful technical repairs and calls for investigation before a further fix. After a committed fix run `check` and verify again. A failure during final verification can use `fail` at the verified tip with no open batch. Its repair verification adds no tickets.
 
-Give each queued check the same ID, for example `node queue.mjs light --run <run> --label "42 unit" -- node --test tests/view.test.mjs`.
+Pass the build run ID to every queued check. Each submission returns its own job ID. From the checkout under test, using the resolved queue helper path, run the following commands.
+
+```sh
+job=$(node "$queue" submit quick --run "$run" --ticket 42 --kind lint-changed -- node --check src/view.mjs)
+node "$queue" wait "$job"
+```
+
+- For integration checks use `--ticket batch` and a distinct kind such as `server-suite`. Use a stable name for the same scope across tickets. Use `--sh` for shell syntax. Never put secrets in job metadata or output.
+- Each check runs in its own detached process. No service installation is needed. A disconnected client can find the ID with `node "$queue" jobs --run "$run"` and repeat `wait` without restarting the command. Output is returned on completion with the command's exit code. The original builder investigates failures. Verify that existing work has stopped before replacing a missing result. `cancel <id>` only removes explicitly stopped waiting work.
+- The queue compares the commit, index, tracked edits and untracked files at submission, start and finish. Collect from the original worktree. A pass is checked again then. Keep fixtures, outputs and dependency state isolated. Git-ignored inputs and external services are outside this comparison. Exit 125 with a queue status of stale, interrupted or cancelled means the check is incomplete.
+- Local receipts and output live in the private `jobs` directory under the queue cache. They become eligible for cleanup 24 hours after verification. Open and held tickets retain their results. Old synchronous `light` and `heavy` calls remain supported, without reconnectable output.
 
 ### Continuing an older run
 
@@ -30,10 +40,11 @@ Previously held tickets remain on hold. Finish unrelated pending work, fix the r
 
 ### Sharing this computer
 
-Run each command from the checkout it uses. Keep short, independent checks in the light lane. A full project type check or suite belongs in heavy even when a builder calls it. Give independent commands their own reservations. Unmarked heavy checks run one at a time. Pass `--isolated` only after checking the underlying command has private ports, services, data and outputs. Even a single browser test belongs in heavy if it starts a backend. Small checks with shared state also need exclusive access.
+Run each command from the checkout it uses. Use `quick` for cheap, independent checks expected to finish in under 30 seconds. Use `light` for other focused checks and routine isolated installs. A full project type check or suite belongs in heavy even when a builder calls it. Give independent commands their own reservations. Unmarked heavy checks run one at a time. Pass `--isolated` only after checking the underlying command has private ports, services, data and outputs. Even a single browser test belongs in heavy if it starts a backend. Small checks with shared state also need exclusive access.
 
 - **Automatic** can pair two marked heavy checks in different Git worktrees on machines with at least 15 logical CPUs and more than 32 GB of memory. The first gets a five-second head start. The queue checks the load limit, memory and a recent three-second CPU sample with at least half the CPU idle. Missing readings keep the second slot closed.
-- Alongside **one heavy check**, Automatic on a strong machine can admit a second light check under the same health conditions, measured after both running jobs started. A compatible waiting heavy check gets first choice. With two heavy checks, only one light check can run. The total stays at three jobs or fewer.
+- On a strong machine Automatic reserves a light slot for quick checks. Ordinary checks get the next shared turn after three quick passes. With one heavy and one light running, a single quick check can use spare capacity after a recent sample shows normal memory and at least 25% CPU idle. Other light work needs half the CPU idle and gives a compatible heavy check first choice. The normal ceiling is three jobs total. Smaller machines keep their existing ceilings.
 - **Conservative** keeps one heavy check across projects and disables the extra light slot. Save it under **Workload limits** in `/rafpot-preferences` to change the next admission without stopping running checks.
-- Use `--priority` only for heavy verification of a pinned batch. After it passes a waiting builder, that builder goes next. Within a group, a competing project gets a chance before one project takes both slots. An older incompatible check gets time for the machine to drain.
-- `node queue.mjs status` shows the machine profile and current queue. Completed history records timing, run ID, lane, priority, overlap and exit code. Older entries contribute to total waits, with unclassified heavy checks counted separately. `stats --run <run>` counts extra light admissions separately as `extraLight`. A slow light check (over 90 seconds) warrants inspection, and an overlap failure warrants investigation. Neither triggers automatic retries or reclassification.
+- Use `--priority` only for heavy verification of a pinned batch. Projects rotate within a priority group. If a compatible or priority check passes a blocked builder, that builder owns the next turn. An overlap failure requires investigation. Two in a minute temporarily suspend extra admissions. Running work continues.
+- Per project and kind, the last ten successful light submissions from the past 30 days guide placement. A run of 30 seconds or longer loses quick priority. Two over 90 seconds move the check to exclusive heavy. Three consecutive results under 30 seconds restore eligibility. Explicit heavy checks stay heavy. History never grants permission to overlap.
+- `node queue.mjs status` shows the current queue, machine limits and reasons for waiting. `stats --run <run>` reports quick waits and starts within one minute, reclassification, slow light checks, extra light admissions, overlap and failures. The optional **Queue** tab in T3 Load shows resource use and recent bottlenecks across projects. No queue controls or output are exposed there.

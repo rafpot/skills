@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { markVerified } from './queue-jobs.mjs';
 import { ticketEvidence, batchEvidence } from './review-evidence.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -130,6 +131,10 @@ function main([id, action, ...args]) {
     renameSync(tmp, path);
   }
   const released = t => !state.held.some(h => h.ticket === t.id);
+  if (action === 'pass' || action === 'adjudicate') {
+    const done = action === 'pass' ? verified.at(-1).tickets.filter(released).map(t => t.id) : [args[0]];
+    try { markVerified(run, done); } catch (e) { console.error('Queue retention: ' + e.message); }
+  }
   const tickets = verified.flatMap(b => b.tickets).filter(t => !t.structuralRepair && released(t));
   console.log(JSON.stringify({
     run, branch, startSha: state.startSha, historyPartial: !!state.historyPartial, reportsDir,

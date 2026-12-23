@@ -3,6 +3,8 @@
 // Zero dependencies. Shared across every worktree on the same machine so parallel builders
 // think in the cloud while taking turns on the local CPU and RAM.
 //
+//   node queue.mjs submit quick|light|heavy --run <run> --ticket <id> --kind <name> -- <cmd> [args...]
+//   node queue.mjs jobs --run <run> | wait <id> | cancel <id>
 //   node queue.mjs light [--label <name>] -- <cmd> [args...]
 //   node queue.mjs heavy [--isolated] [--priority] [--label <name>] -- <cmd> [args...]
 //   node queue.mjs light [--label <name>] --sh "<shell command>"
@@ -11,6 +13,7 @@
 //
 // Lanes:
 //   heavy  full suites, whole-project typechecks, builds, simulators, Docker (exclusive by default)
+//   quick  short light checks expected to finish within 30s, with a stable --kind
 //   light  isolated browser specs, focused tests, scoped typechecks and lint (1-3 by CPU/RAM)
 //
 // Automatic mode (Conservative caps heavy jobs at one; env vars are test overrides):
@@ -26,10 +29,12 @@ import {
 } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
-import { cpus, freemem, loadavg, homedir, tmpdir, platform } from 'node:os';
+import { cpus, freemem, loadavg, platform } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
-import { canPair, machineProfile, nextHeavy } from './queue-policy.mjs';
+import { canPair, machineProfile, nextHeavy, nextLight, served, classify } from './queue-policy.mjs';
+
+import { QUEUE_DIR, submit, saveJob, loadJob, listJobs, collect, revision, newId, pruneJobs, finished } from './queue-jobs.mjs';
 
 // A standalone or partially updated installation can still run checks safely.
 const prefs = await import('../rafpot-preferences/prefs.mjs').catch(() => null);
@@ -51,20 +56,12 @@ function identity() {
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd().split('\n');
     if (roots.length !== 2) return {};
     const [project, workspace] = roots.map(root => createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 20));
-    return { project, workspace };
+    return { project, workspace, projectName: realpathSync(roots[0]).split(/[\\/]/).slice(-2,-1)[0] };
   } catch {
     return {};
   }
 }
 
-const DEFAULT_QUEUE_DIR = (() => {
-  try {
-    return join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'rafpot-skills', 'queue');
-  } catch {
-    return join(tmpdir(), 'rafpot-build-tickets-queue');
-  }
-})();
-const QUEUE_DIR = process.env.RAFPOT_QUEUE_DIR || DEFAULT_QUEUE_DIR;
 const STATE_FILE = join(QUEUE_DIR, 'state.json');
 const HISTORY_FILE = join(QUEUE_DIR, 'history.jsonl');
 const LOCK_DIR = join(QUEUE_DIR, '.lock');
@@ -121,10 +118,12 @@ function checkMemoryPressure(memGB) {
 
 function checkHealth(profile) {
   const load = readCpuLoad();
+  const memory = checkMemoryPressure(profile.memGB);
+  if (!memory.ok) return { ...memory, load, pressure: true };
   if (load !== null && load > profile.maxLoad) {
-    return { ok: false, reason: `CPU load ${load.toFixed(2)} > ${profile.maxLoad}` };
+    return { ...memory, load, ok: false, reason: 'CPU load above ' + profile.maxLoad };
   }
-  return { ...checkMemoryPressure(profile.memGB), load };
+  return { ...memory, load };
 }
 
 // Load average lags new work. Require a five-second head start and a recent
@@ -147,16 +146,16 @@ function sampleCpu() {
   }
 }
 
-function hasHeadroom(startedAt, health) {
+function hasHeadroom(startedAt, health, required = 0.5) {
   if (!health.normal || !Number.isFinite(health.load) || health.load < 0) return false;
   // Short deterministic windows for the isolated queue test fixtures.
   if (process.env.RAFPOT_QUEUE_CPU_SPARE !== undefined) {
     const spare = Number(process.env.RAFPOT_QUEUE_CPU_SPARE);
-    return spare >= 0.5 && spare <= 1;
+    return spare >= required && spare <= 1;
   }
   const now = Date.now();
   return now - startedAt >= 5000 && health.cpu?.since >= startedAt &&
-    now - health.cpu.since <= 5000 && health.cpu.spare >= 0.5;
+    now - health.cpu.since <= 5000 && health.cpu.spare >= required;
 }
 
 function isPidAlive(pid) {
@@ -203,8 +202,43 @@ function withLock(fn) {
   }
 }
 
+function bootSession() {
+  try {
+    if (platform() === 'darwin') return execFileSync('sysctl', ['-n', 'kern.bootsessionuuid'], { encoding: 'utf8' }).trim();
+    if (platform() === 'linux') return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+  } catch {}
+}
+const boot = bootSession();
+
+function runnerAlive(job) {
+  return !(boot && job.boot && boot !== job.boot) && isPidAlive(job.pid);
+}
+function childAlive(job) {
+  if (boot && job.boot && boot !== job.boot) return false;
+  if (!job.childPid) return false;
+  if (platform() !== 'win32') {
+    try { process.kill(-job.childPid, 0); return true; } catch (e) { if (e.code === 'EPERM') return true; }
+  }
+  return isPidAlive(job.childPid);
+}
+
+function closeReceipt(entry, status, exitCode, detail) {
+  if (entry.durable) saveJob({ ...entry, endedAt: Date.now(), status, exitCode, detail });
+}
+
+function keep(job) {
+  if (runnerAlive(job)) return true;
+  if (!job.durable) return false;
+  if (childAlive(job)) {
+    job.reason = 'Runner interrupted, check still running';
+    return true;
+  }
+  const receipt = loadJob(job.id);
+  if (!finished(receipt)) closeReceipt(job, 'interrupted', 125, 'Runner exited without a result');
+  return false;
+}
+
 function readState() {
-  // Never treat an unreadable reservation as a free slot.
   let raw;
   try {
     raw = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
@@ -212,76 +246,90 @@ function readState() {
     if (err.code === 'ENOENT') return { active: [], waiting: [] };
     throw new Error('Cannot read queue state at ' + STATE_FILE, { cause: err });
   }
-  if (!Array.isArray(raw?.active) || !Array.isArray(raw.waiting)) {
+  if (!Array.isArray(raw?.active) || !Array.isArray(raw.waiting))
     throw new Error('Invalid queue state at ' + STATE_FILE);
-  }
-  const alive = job => isPidAlive(job?.pid);
-  return { active: raw.active.filter(alive), waiting: raw.waiting.filter(alive) };
+  return { ...raw, active: raw.active.filter(keep), waiting: raw.waiting.filter(keep) };
 }
 
 function writeState(state) {
-  const tmp = `${STATE_FILE}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
-  writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n');
+  const tmp = STATE_FILE + '.' + randomBytes(8).toString('hex') + '.tmp';
+  writeFileSync(tmp, JSON.stringify(state) + '\n', { mode: 0o600 });
   renameSync(tmp, STATE_FILE);
 }
 
-// A third job may use spare capacity in Automatic mode. A heavy pair has
-// first claim on that capacity. Never add a fourth job or bypass a light waiter.
-function spareLightSlot(state, profile, health, heavy, lights, lightAhead) {
-  if (!health.ok || profile.tier !== 'strong' || heavy.length !== 1 || lights.length !== 1 || lightAhead) return false;
-  const next = nextHeavy(state.waiting, heavy[0]).job;
-  if (next && canPair(heavy[0], next)) return false;
-  const newest = Math.max(lights[0].startedAt, heavy[0].startedAt);
-  return hasHeadroom(newest, health) && queueMode() === 'auto';
+// The runner may have died before registration, or a v1.16 process may
+// already have pruned the reservation. Do not retry a surviving child.
+function reconcile(job) {
+  if (finished(job) || runnerAlive(job)) return;
+  withLock(() => {
+    const state = readState();
+    const current = loadJob(job.id);
+    if (!finished(current) && !childAlive(current))
+      closeReceipt(current, 'interrupted', 125, 'Lost contact with runner');
+    writeState(state);
+  });
 }
 
-// Decides whether entry `id` in state.waiting may start right now.
-// Reserve capacity for waiting heavy jobs while keeping light work moving.
-function canAcquire(state, id, profile, health, waitedMs) {
-  const idx = state.waiting.findIndex((w) => w.id === id);
-  if (idx === -1) return { ok: false, reason: 'not queued' };
-  const entry = state.waiting[idx];
-  const ahead = state.waiting.slice(0, idx);
+function cancel(id) {
+  withLock(() => {
+    const state = readState();
+    const job = state.waiting.find(j => j.durable && j.id === id);
+    if (!job) throw new Error('only a waiting job can be cancelled');
+    closeReceipt(job, 'cancelled', 125, 'Explicit cancellation');
+    state.waiting = state.waiting.filter(j => j !== job);
+    writeState(state);
+  });
+}
 
-  const heavy = state.active.filter((a) => a.lane === 'heavy');
-  let skipped;
-  const lights = state.active.filter((a) => a.lane === 'light');
-  let extraLight = false;
-
+function capacity(state, entry, profile, health) {
+  const heavy = state.active.filter(a => a.lane === 'heavy');
+  const lights = state.active.filter(a => a.lane === 'light');
+  const automatic = profile.tier === 'strong' && queueMode() === 'auto';
+  const lastStart = Math.max(0, ...state.active.map(j => j.startedAt));
+  const cooling = state.coolUntil > Date.now();
+  const spare = () => automatic && !cooling && health.ok && hasHeadroom(lastStart, health);
+  // A single genuinely short check can use modest headroom even when the
+  // trailing load average still includes an earlier burst. Never relax heavy limits.
+  const reserved = automatic && entry.quick && !lights.some(j => j.quick);
+  const shortSlot = reserved && !cooling && heavy.length <= 1 && hasHeadroom(lastStart, health, 0.25);
+  if (!health.ok && !shortSlot && (health.pressure || state.active.length || Date.now() - entry.enqueuedAt < LOAD_BYPASS_MS))
+    return { reason: health.reason };
+  const turn = nextHeavy(state.waiting, heavy, state.turns?.heavy);
   if (entry.lane === 'heavy') {
-    if (heavy.length >= profile.heavySlots) return { ok: false, reason: 'heavy slot busy' };
-    const turn = nextHeavy(state.waiting, heavy[0]);
-    if (turn.job !== entry) return { ok: false, reason: 'waiting behind heavy job' };
-    skipped = turn.skipped;
-    const mode = queueMode();
+    if (turn.job !== entry) return { reason: 'Waiting for a heavy turn' };
+    if (heavy.length >= profile.heavySlots) return { reason: 'Heavy slots full' };
     if (heavy.length) {
-      if (!canPair(heavy[0], entry)) return { ok: false, reason: 'waiting for exclusive access' };
-      if (mode !== 'auto') return { ok: false, reason: 'conservative mode' };
-      if (!hasHeadroom(heavy[0].startedAt, health)) return { ok: false, reason: 'waiting for headroom' };
+      if (!heavy.every(other => canPair(other, entry))) return { reason: 'Needs exclusive resources' };
+      if (!automatic) return { reason: 'Conservative mode' };
+      if (cooling) return { reason: 'Cooling down after overlapping failures' };
+      if (!spare()) return { reason: 'Waiting for spare CPU and memory' };
     }
-    // Wait for any extra light work to drain before starting another heavy.
-    if (lights.length > profile.lightDuringHeavy) return { ok: false, reason: 'waiting for light jobs to drain' };
-  } else {
-    // Reserve space for a waiting heavy even between consecutive heavy jobs.
-    const sharing = heavy.length > 0 || ahead.some((w) => w.lane === 'heavy');
-    const maxLightNow = sharing ? profile.lightDuringHeavy : profile.lightSlots;
-    if (maxLightNow <= 0) return { ok: false, reason: 'heavy job owns the machine' };
-    const lightAhead = ahead.filter((w) => w.lane === 'light').length;
-    if (lights.length + lightAhead >= maxLightNow) {
-      extraLight = spareLightSlot(state, profile, health, heavy, lights, lightAhead);
-      if (!extraLight) return { ok: false, reason: 'light slots full' };
-    }
+    if (lights.length > profile.lightDuringHeavy) return { reason: 'Waiting for light checks to finish' };
+    return { skipped: turn.skipped };
   }
+  const quick = automatic && entry.quick;
+  const light = nextLight(state.waiting, lights, state.turns?.light, automatic);
+  if (light.job !== entry) return { reason: 'Waiting for a light turn' };
+  const sharing = heavy.length || state.waiting.slice(0, state.waiting.indexOf(entry)).some(j => j.lane === 'heavy');
+  const limit = sharing ? profile.lightDuringHeavy : profile.lightSlots;
+  // A normal light job may borrow otherwise idle capacity beside one heavy.
+  // A short check gets first claim even if a second heavy is waiting.
+  if (lights.length >= limit) {
+    const canBorrow = heavy.length === 1 && !(turn.job && canPair(heavy[0], turn.job));
+    if (!heavy.length) return { reason: 'Waiting for heavy check to start' };
+    if (lights.length !== 1 || !(reserved || canBorrow)) return { reason: 'Light slots full' };
+    if (!shortSlot && !(canBorrow && spare())) return { reason: 'Waiting for spare CPU and memory' };
+    return { extraLight: true, passed: light.skipped };
+  }
+  if (automatic && !quick && !sharing && lights.length >= 2 && !lights.some(j => j.quick))
+    return { reason: 'Reserved for quick checks' };
+  return { passed: light.skipped };
+}
 
-  // Health gate: if the machine is overloaded, pause unless the queue itself is completely empty
-  // and we've already waited past LOAD_BYPASS_MS (prevents deadlock from unrelated background apps).
-  if (!health.ok) {
-    if (state.active.length === 0 && waitedMs >= LOAD_BYPASS_MS) {
-      return { ok: true, skipped, bypassedHealth: health.reason };
-    }
-    return { ok: false, reason: health.reason };
-  }
-  return { ok: true, skipped, extraLight };
+function canAcquire(state, entry, profile, health) {
+  const decision = capacity(state, entry, profile, health);
+  if (!decision.reason && !health.ok && !entry.quick) decision.bypassedHealth = health.reason;
+  return decision;
 }
 
 function appendHistory(record) {
@@ -306,7 +354,9 @@ function readRecentHistory(limit = 20) {
 // History is shared by unrelated projects. Match the exact run across every
 // worktree, including failed checks, without retaining old commands.
 async function showStats(run) {
-  const waits = [], integration = [], builder = [], light = [];
+  const waits = [], integration = [], builder = [], light = [], quick = [];
+  const reasons = new Map();
+  let reclassified = 0;
   let overlapped = 0, failedDuringOverlap = 0, slowLight = 0, extraLight = 0, unclassifiedHeavy = 0;
   if (existsSync(HISTORY_FILE)) {
     const file = await open(HISTORY_FILE, 'r');
@@ -316,6 +366,9 @@ async function showStats(run) {
         try { row = JSON.parse(line); } catch { continue; }
         if (row?.run !== run || !Number.isFinite(row.waitMs) || row.waitMs < 0) continue;
         waits.push(row.waitMs);
+        if (row.quick) quick.push(row.waitMs);
+        if (row.requested === 'light' && row.lane === 'heavy') reclassified++;
+        for (const reason of row.waitReasons ?? []) reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
         if (row.lane === 'light') {
           light.push(row.waitMs);
           if (row.runMs > 90_000) slowLight++;
@@ -334,6 +387,9 @@ async function showStats(run) {
     }
   }
   console.log(JSON.stringify({ run, ...summary(waits), integration: summary(integration),
+    quick: { ...summary(quick), withinMinute: quick.filter(ms => ms <= 60_000).length,
+      p90WaitMs: quick[Math.ceil(quick.length * 0.9) - 1] ?? null },
+    waitReasons: Object.fromEntries(reasons), reclassified,
     builder: summary(builder), light: summary(light), unclassifiedHeavy, overlapped, failedDuringOverlap, slowLight, extraLight }));
 }
 
@@ -350,17 +406,24 @@ function runId(value) {
 }
 
 function parseArgs(argv) {
-  const [cmd, ...rest] = argv;
+  let [cmd, ...rest] = argv;
   if (!cmd || cmd === '-h' || cmd === '--help') return { mode: 'help' };
+  if (cmd === 'runner' && process.send) return { mode: 'runner' };
+  if (cmd === 'jobs' && rest[0] === '--run') return { mode: 'jobs', run: runId(rest[1]) };
+  if (cmd === 'wait' || cmd === 'cancel') return { mode: cmd, id: rest[0] };
   if (cmd === 'status') return { mode: 'status' };
   if (cmd === 'stats') {
     if (rest.length !== 2 || rest[0] !== '--run') throw new Error('usage: stats --run <id>');
     return { mode: 'stats', run: runId(rest[1]) };
   }
+  const mode = cmd === 'submit' ? 'submit' : 'run';
+  if (mode === 'submit') cmd = rest.shift();
+  const quick = cmd === 'quick';
+  if (quick) cmd = 'light';
   if (cmd !== 'light' && cmd !== 'heavy') {
     throw new Error(`expected light, heavy, status or stats (got "${cmd}")`);
   }
-  let run;
+  let run, kind, ticket, owner;
   let label = '', priority = false, isolated = false;
   let shellCmd = null;
   let cmdArgs = [];
@@ -373,6 +436,12 @@ function parseArgs(argv) {
       if (cmd !== 'heavy') throw new Error(a + ' requires the heavy lane');
       if (a === '--priority') priority = true;
       else isolated = true;
+    } else if (a === '--kind') {
+      kind = runId(rest[++i]);
+    } else if (a === '--ticket') {
+      ticket = runId(rest[++i]?.replace(/^#/, ''));
+    } else if (a === '--owner') {
+      owner = runId(rest[++i]);
     } else if (a === '--run') {
       run = runId(rest[++i]);
     } else if (a === '--label') {
@@ -389,8 +458,10 @@ function parseArgs(argv) {
   if (!shellCmd && cmdArgs.length === 0) {
     throw new Error('missing command after "--" or "--sh"');
   }
+  if (mode === 'submit' && (!run || !ticket || !kind)) throw new Error('submit requires --run, --ticket and --kind');
+  if (quick && !kind) throw new Error('quick requires --kind');
   return {
-    mode: 'run',
+    mode, kind, ticket, owner, quick,
     lane: cmd,
     run,
     label: label || cmd + ' check',
@@ -398,19 +469,6 @@ function parseArgs(argv) {
     shellCmd,
     cmdArgs,
   };
-}
-
-function removeSelf(id, entry) {
-  try {
-    withLock(() => {
-      const state = readState();
-      const own = state.active.find(job => job.id === id);
-      if (own?.overlapped) entry.overlapped = true;
-      state.active = state.active.filter((x) => x.id !== id);
-      state.waiting = state.waiting.filter((x) => x.id !== id);
-      writeState(state);
-    });
-  } catch {}
 }
 
 function spawnCommand(parsed) {
@@ -434,112 +492,164 @@ function spawnCommand(parsed) {
   }
 
   if (useCaffeinate) {
-    return spawn(CAFFEINATE, ['-i', '--', file, ...args], { stdio: 'inherit' });
+    return spawn(CAFFEINATE, ['-i', '--', file, ...args], { stdio: ['ignore','inherit','inherit'], detached: !!parsed.id });
   }
-  return spawn(file, args, { stdio: 'inherit' });
+  return spawn(file, args, { stdio: ['ignore','inherit','inherit'], detached: !!parsed.id });
+}
+
+// Keep a rolling duration sample per project and stable kind. Labels, paths,
+// arguments and raw output never enter history. Unknown jobs use their brief.
+function samplesFor(entry) {
+  if (!entry.kind || !entry.project || !existsSync(HISTORY_FILE)) return [];
+  const samples = [];
+  const cutoff = Date.now() - 30 * 86400_000;
+  for (const line of readFileSync(HISTORY_FILE, 'utf8').split('\n')) {
+    if (!line.includes(entry.project)) continue;
+    let row;
+    try { row = JSON.parse(line); } catch { continue; }
+    if (row.project !== entry.project || row.kind !== entry.kind || !(Date.parse(row.ts) >= cutoff) ||
+        row.requested !== 'light' || !Number.isFinite(row.runMs) || row.exitCode !== 0) continue;
+    samples.push(row.runMs);
+  }
+  return samples.slice(-10);
+}
+
+function finish(entry, status, exitCode, detail) {
+  withLock(() => {
+    const state = readState();
+    const own = [...state.active, ...state.waiting].find(j => j.id === entry.id);
+    if (!own) return;
+    const endedAt = Date.now();
+    const { id, run, project, workspace, lane, kind, quick, requested, priority, extraLight,
+      enqueuedAt, startedAt, overlapped = false, waitReasons } = own;
+    closeReceipt(own, status, exitCode, detail);
+    state.active = state.active.filter(j => j !== own);
+    state.waiting = state.waiting.filter(j => j !== own);
+    if (overlapped && status === 'failed') {
+      if (endedAt - state.lastOverlapFailure < 60_000) state.coolUntil = endedAt + 60_000;
+      state.lastOverlapFailure = endedAt;
+    }
+    if (startedAt) appendHistory({
+      ts: new Date(endedAt).toISOString(), id, run, project, workspace, lane, kind, quick, requested,
+      priority, overlapped, extraLight, startedAt, waitReasons, status, exitCode,
+      waitMs: startedAt - enqueuedAt, runMs: endedAt - startedAt,
+    });
+    writeState(state);
+  });
+}
+
+function checkRevision(entry) {
+  if (!entry.durable) return;
+  if (entry.fingerprint !== revision().fingerprint) throw new Error('Code changed since submission');
 }
 
 async function runJob(parsed) {
   const profile = machineProfile();
-  const id = `${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}`;
-  const enqueuedAt = Date.now();
-  const entry = { id, pid: process.pid, run: parsed.run, lane: parsed.lane, label: parsed.label, enqueuedAt,
-    priority: parsed.priority, isolated: parsed.isolated, ...(parsed.lane === 'heavy' ? identity() : {}) };
-  let child = null;
-  let cleaned = false;
-
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    removeSelf(id, entry);
+  const { run, label, priority, isolated, ticket, kind, owner, quick } = parsed;
+  const entry = { id: parsed.id ?? newId(), policy: 2, pid: process.pid, boot, run, label, priority,
+    isolated, kind, ticket, owner, ...identity(), ...parsed.origin, durable: !!parsed.id,
+    enqueuedAt: Date.now(), requested: parsed.lane, status: 'waiting' };
+  Object.assign(entry, classify(parsed.lane, quick, samplesFor(entry)));
+  if (entry.durable && !entry.workspace) throw new Error('Cannot identify checkout');
+  let child, interrupted = false;
+  const end = (status, code, detail) => {
+    finish(entry, status, code, detail);
+    process.exitCode = code;
+    if (detail) console.error('[queue] ' + detail);
   };
-
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(sig, () => {
+      if (sig === 'SIGHUP' && entry.durable) return;
+      interrupted = true;
       if (child) {
-        try { child.kill(sig); } catch {}
-        return; // Keep the reservation until the command exits.
+        try {
+          if (entry.durable && platform() !== 'win32') process.kill(-child.pid, sig);
+          else child.kill(sig);
+        } catch {}
+        return;
       }
-      cleanup();
-      process.exit(sig === 'SIGINT' ? 130 : 143);
+      end('interrupted', sig === 'SIGINT' ? 130 : 143, 'Interrupted before start');
+      process.exit();
     });
   }
-  process.on('exit', cleanup);
 
-  // Enqueue
   withLock(() => {
     const state = readState();
+    if (entry.durable) saveJob(entry);
     state.waiting.push(entry);
     writeState(state);
   });
-
-  // Wait until we hold a slot
+  if (entry.durable && process.connected) {
+    process.send(entry.id, () => { if (process.connected) process.disconnect(); });
+  }
   let announced = false;
-  let bypassedHealth = null;
   for (;;) {
-    const waitedMs = Date.now() - enqueuedAt;
+    const waitedMs = Date.now() - entry.enqueuedAt;
     const health = checkHealth(profile);
     if ((entry.isolated || entry.lane === 'light') && profile.tier === 'strong') health.cpu = sampleCpu();
-    let decision;
-    withLock(() => {
+    const result = withLock(() => {
       const state = readState();
-      decision = canAcquire(state, id, profile, health, waitedMs);
-      if (decision.ok) {
-        state.waiting = state.waiting.filter((x) => x.id !== id);
-        if (decision.skipped) decision.skipped.nextTurn = true;
-        if (decision.extraLight) entry.extraLight = true;
-        const other = entry.lane === 'heavy' && state.active.find(job => job.lane === 'heavy');
-        if (other) other.overlapped = entry.overlapped = true;
-        state.active.push({ ...entry, startedAt: Date.now() });
-        writeState(state);
+      const job = state.waiting.find(j => j.id === entry.id);
+      if (!job) return { cancelled: true };
+      const decision = canAcquire(state, job, profile, health);
+      if (decision.reason) {
+        if (decision.reason !== job.reason) {
+          job.reason = decision.reason;
+          job.waitReasons = [...new Set([...(job.waitReasons || []), job.reason])].slice(-8);
+          writeState(state);
+        }
+        return decision;
       }
+      state.waiting = state.waiting.filter(j => j !== job);
+      if (decision.skipped) decision.skipped.nextTurn = true;
+      if (decision.passed) decision.passed.passes = (decision.passed.passes || 0) + 1;
+      if (decision.extraLight) job.extraLight = true;
+      served(state, job.lane, job.project);
+      for (const other of state.active) {
+        if (job.lane === 'heavy' && other.lane === 'heavy') other.overlapped = job.overlapped = true;
+      }
+      delete job.reason;
+      job.startedAt = Date.now();
+      job.status = 'running';
+      state.active.push(job);
+      writeState(state);
+      return decision;
     });
-    if (decision.ok) {
-      bypassedHealth = decision.bypassedHealth ?? null;
+    if (result.cancelled) return;
+    if (!result.reason) {
+      if (result.bypassedHealth) console.error('[queue] idle queue bypass: ' + result.bypassedHealth);
       break;
     }
     if (!announced && waitedMs >= 1000) {
       announced = true;
-      process.stderr.write(`[queue] waiting (${parsed.lane}, ${decision.reason}): ${parsed.label}\n`);
+      console.error('[queue] waiting (' + entry.lane + ', ' + result.reason + '): ' + label);
     }
-    await sleep(POLL_MS);
+    // Long waits need fresh CPU samples, but avoid spawning four memory
+    // probes a second for every queued builder.
+    await sleep(waitedMs > 3000 ? POLL_MS * 3 : POLL_MS);
   }
 
-  const startedAt = Date.now();
-  const waitMs = startedAt - enqueuedAt;
-  if (bypassedHealth) {
-    process.stderr.write(`[queue] proceeding after ${Math.round(waitMs / 1000)}s idle-queue wait (${bypassedHealth}): ${parsed.label}\n`);
-  }
-
-  let exitCode = 1;
-  try {
-    exitCode = await new Promise((resolve) => {
-      child = spawnCommand(parsed);
-      child.on('error', (err) => {
-        process.stderr.write(`[queue] failed to start command: ${err.message}\n`);
-        resolve(127);
+  try { checkRevision(entry); }
+  catch (err) { end('stale', 125, err.message); return; }
+  const code = await new Promise((resolve, reject) => {
+    child = spawnCommand(parsed);
+    child.once('error', err => { console.error('[queue] ' + err.message); resolve(127); });
+    child.once('exit', (code, signal) => resolve(code ?? (signal === 'SIGINT' ? 130 : 143)));
+    if (entry.durable) {
+      withLock(() => {
+        const state = readState();
+        const active = state.active.find(job => job.id === entry.id);
+        active.childPid = child.pid;
+        writeState(state);
+        saveJob(active);
       });
-      child.on('exit', (code, signal) => {
-        if (code !== null) resolve(code);
-        else resolve(signal === 'SIGINT' ? 130 : 143);
-      });
-    });
-  } finally {
-    const runMs = Date.now() - startedAt;
-    cleanup();
-    appendHistory({
-      ts: new Date().toISOString(),
-      run: parsed.run,
-      lane: parsed.lane,
-      priority: parsed.priority,
-      overlapped: !!entry.overlapped,
-      extraLight: entry.extraLight,
-      waitMs,
-      runMs,
-      exitCode,
-    });
-  }
-  process.exit(exitCode);
+    }
+  });
+  child = null;
+  if (interrupted) { end('interrupted', 125, 'Runner interrupted'); return; }
+  try { checkRevision(entry); }
+  catch (err) { end('stale', 125, err.message); return; }
+  end(code ? 'failed' : 'passed', code);
 }
 
 function showStatus() {
@@ -565,9 +675,33 @@ function showStatus() {
 
 try {
   const parsed = parseArgs(process.argv.slice(2));
-  if (parsed.mode === 'help') {
+  if (parsed.mode === 'runner') {
+    const data = await new Promise((resolve, reject) => {
+      process.once('message', resolve);
+      process.once('disconnect', () => reject(new Error('submitter disconnected before sending a command')));
+    });
+    await runJob(data);
+  } else if (parsed.mode === 'submit') {
+    pruneJobs();
+    await submit(parsed);
+  } else if (parsed.mode === 'jobs') {
+    const rows = listJobs(parsed.run);
+    for (const row of rows) reconcile(row);
+    const live = withLock(() => readState());
+    const current = new Map([...live.active, ...live.waiting].map(job => [job.id, job]));
+    console.log(JSON.stringify(listJobs(parsed.run).map(row => current.get(row.id) ?? row), null, 2));
+  } else if (parsed.mode === 'wait') {
+    await collect(parsed.id, reconcile, POLL_MS, job => {
+      if (identity().workspace !== job.workspace) throw new Error('collect from the original worktree');
+      checkRevision(job);
+    });
+  } else if (parsed.mode === 'cancel') {
+    cancel(parsed.id);
+  } else if (parsed.mode === 'help') {
     process.stdout.write(
       'usage:\n' +
+      '  node queue.mjs submit quick|light|heavy --run <run> --ticket <id|batch> --kind <check> [--owner <name>] [flags] -- <cmd> [args...]\n' +
+      '  node queue.mjs jobs --run <run> | wait <id> | cancel <id>\n' +
       '  node queue.mjs light|heavy [--isolated] [--priority] [--run <id>] [--label <name>] -- <cmd> [args...]\n' +
       '  node queue.mjs light|heavy [--isolated] [--priority] [--run <id>] [--label <name>] --sh "<shell command>"\n' +
       '  --isolated and --priority apply only to heavy checks.\n' +
@@ -576,6 +710,7 @@ try {
   } else if (parsed.mode === 'stats') {
     await showStats(parsed.run);
   } else if (parsed.mode === 'status') {
+    pruneJobs({ force: true });
     showStatus();
   } else {
     await runJob(parsed);

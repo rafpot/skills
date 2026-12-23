@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
-import { nextHeavy, canPair } from './queue-policy.mjs';
+import { nextHeavy, canPair, nextLight, classify } from './queue-policy.mjs';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { statSync, existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,10 +22,10 @@ const baseEnv = (dir, extra = {}) => ({
   ...extra,
 });
 
-function runSync(dir, args, extraEnv = {}) {
+function runSync(dir, args, extraEnv = {}, cwd = dir) {
   try {
     const stdout = execFileSync(process.execPath, [script, ...args], {
-      env: baseEnv(dir, extraEnv),
+      env: baseEnv(dir, extraEnv), cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -60,6 +60,7 @@ const parseEvents = (logFile) =>
   readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
 
 const fresh = () => mkdtempSync(join(tmpdir(), 'rafpot-queue-test-'));
+const strong = { RAFPOT_QUEUE_CPUS: '18', RAFPOT_QUEUE_MEM_GB: '128', RAFPOT_QUEUE_CPU_SPARE: '0.8' };
 let passed = 0;
 async function test(name, fn) {
   const dir = fresh();
@@ -71,6 +72,147 @@ async function test(name, fn) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+
+await test('project rotation works with one slot and a blocked job can be passed only once', () => {
+  const job = (project, workspace) => ({ lane: 'heavy', project, workspace, isolated: true, policy: 2 });
+  const a = job('A','1'), b = job('B','2'), c = job('C','3');
+  assert.equal(nextHeavy([a,b,c], [], ['A']).job,b);
+  assert.equal(nextHeavy([a,b,c], [], ['A','B']).job,c);
+  const block = job('A','1');
+  const turn = nextHeavy([block,b,c],[a]);
+  assert.equal(turn.job, b);
+  assert.equal(turn.skipped, block);
+  turn.skipped.nextTurn = true;
+  assert.equal(nextHeavy([block,c],[a]).job,block);
+  assert.equal(nextHeavy([a,b,c],[job('D','1'), job('E','2')]).job,c);
+
+});
+
+await test('reserve quick work, bound overtaking and learn durations without upgrading heavy commands', () => {
+  const plain = { lane:'light' }, fast = { lane:'light', quick:true };
+  assert.equal(nextLight([plain,fast],[],[],true).job,fast);
+  assert.equal(nextLight([{...plain,passes:3},fast],[],[],true).job.quick,undefined);
+  assert.equal(nextLight([plain,fast],[],[],false).job,plain);
+  assert.equal(nextLight([{...plain,passes:3},fast],[plain],[],true).job,fast);
+  assert.equal(nextLight([plain,{...fast,policy:2}],[],[],true).job,plain);
+  assert.equal(classify('light',true,[91_000,92_000,1,2,3,31_000]).lane,'light');
+  assert.equal(classify('light',true,[31_000]).quick,false);
+  assert.equal(classify('light',true,[91_000,100_000]).lane,'heavy');
+  assert.deepEqual(classify('light',true,[91_000,100_000,10,10,10]), {lane:'light',quick:true});
+  assert.deepEqual(classify('heavy',true,[1,1,1]),{lane:'heavy',quick:false});
+});
+
+function fixture(dir) {
+  const root = workspace(dir,'src');
+  const git = (...args) => execFileSync('git',args,{cwd:root,stdio:'pipe'});
+  const file = join(root,'code');
+  writeFileSync(file,'initial');
+  git('add','code');
+  git('-c','user.name=Builder','-c','user.email=builder@example.org','commit','-qm','start');
+  const env = baseEnv(dir, strong);
+  const call = (...args) => execFileSync(process.execPath,[script,...args],{cwd:root,env,encoding:'utf8',timeout:8000}).trim();
+  const submit = (code,lane='heavy') => call('submit',lane,'--ticket','14','--kind','unit','--run','r',
+    '--label','private note','--',process.execPath,'-e',code);
+  const state = () => JSON.parse(readFileSync(join(dir,'state.json')));
+  const job = id => JSON.parse(readFileSync(join(dir,'jobs',id+'.json')));
+  const wait = id => runSync(dir,['wait',id],strong,root);
+  return {root, file, env, call, submit, state, job, wait};
+}
+
+async function until(test) {
+  for (let i=0;i<200;i++) {
+    if (test()) return;
+    await new Promise(resolve => setTimeout(resolve,25));
+  }
+  assert.fail('condition did not become true');
+}
+
+await test('detached checks survive client exit and reconnect by ID, without replay or credential storage', async d => {
+  const {file,env,call,submit,job,wait} = fixture(d);
+  writeFileSync(file,'uncommitted test');
+  const onceLog = join(d,'executions');
+  const id = submit('require("fs").appendFileSync('+JSON.stringify(onceLog)+',"x");setTimeout(()=>console.log("proof"),600)','quick');
+  assert.match(id,/^[0-9a-f]{24}$/);
+  const client = spawn(process.execPath,[script,'wait',id],{env});
+  const ended = once(client,'close');
+  client.kill('SIGTERM');
+  await ended;
+  assert.match(wait(id).stdout,/proof/);
+  assert.equal(wait(id).code,0);
+  assert.equal(readFileSync(onceLog,'utf8'),'x');
+  assert.equal(job(id).status,'passed');
+  assert.equal(job(id).ticket,'14');
+  assert.equal(JSON.parse(call('jobs','--run','r'))[0].id,id);
+  assert.ok(!readFileSync(join(d,'history.jsonl'),'utf8').match(/private note|proof|appendFileSync/));
+  assert.ok(!JSON.stringify(job(id)).includes('appendFileSync'));
+  assert.equal(statSync(join(d,'jobs',id+'.log')).mode & 0o077,0);
+  writeFileSync(file, 'another edit after completion');
+  assert.equal(wait(id).code, 125);
+  assert.equal(job(id).status, 'passed', 'original result stays available for that revision');
+  const failed = submit('process.exit(23)');
+  assert.equal(wait(failed).code,23);
+  assert.equal(job(failed).status,'failed');
+  assert.notEqual(runSync(d,['wait','../other']).code,0);
+});
+
+await test('cancel only queued work and refuse stale edits before execution or after a test begins', async d => {
+  const {file,call,submit,job,wait} = fixture(d);
+  writeFileSync(file,'test A');
+  const first = submit('setTimeout(()=>{},1500)');
+  await until(()=>job(first).childPid);
+  const stale = submit('console.log("do not launch")');
+  const cancel = submit('process.exit(99)');
+  call('cancel',cancel);
+  assert.equal(wait(cancel).code,125);
+  assert.equal(job(cancel).status,'cancelled');
+  writeFileSync(file,'test B');
+  assert.equal(wait(first).code,125);
+  assert.equal(job(first).status,'stale');
+  const r = wait(stale);
+  assert.doesNotMatch(r.stdout,/do not launch/);
+  assert.equal(job(stale).status,'stale');
+});
+
+await test('an interrupted runner does not release a live subprocess, then reports interruption', async d => {
+  const {submit,job,call,wait} = fixture(d);
+  const id = submit('setTimeout(()=>{},1300)');
+  await until(()=>job(id).childPid);
+  process.kill(job(id).pid,'SIGKILL');
+  await new Promise(resolve=>setTimeout(resolve,80));
+  assert.equal(JSON.parse(call('status')).active[0].id,id);
+  assert.equal(wait(id).code,125);
+  assert.equal(job(id).status,'interrupted');
+  assert.deepEqual(JSON.parse(call('status')).active,[]);
+});
+
+await test('reap reservations from a previous boot even after PID reuse', d => {
+  const { submit, job, call, wait } = fixture(d);
+  const id = submit('process.exit(0)');
+  assert.equal(wait(id).code, 0);
+  const stale = { ...job(id), boot: 'old-boot', status: 'running', pid: process.pid, childPid: process.pid };
+  delete stale.endedAt;
+  if (!job(id).boot) return;
+  writeFileSync(join(d, 'jobs', id + '.json'), JSON.stringify(stale));
+  writeFileSync(join(d, 'state.json'), JSON.stringify({active: [stale], waiting: []}));
+  assert.deepEqual(JSON.parse(call('status')).active, []);
+  assert.equal(job(id).status, 'interrupted');
+});
+
+await test('lost waiters are recorded, verified logs expire, open checks are retained', async d => {
+  const {submit,job,wait,call} = fixture(d);
+  const first = submit('setTimeout(()=>{},900)');
+  await until(()=>job(first).childPid);
+  const lost = submit('process.exit(12)');
+  process.kill(job(lost).pid,'SIGKILL');
+  assert.equal(wait(lost).code,125);
+  assert.equal(job(lost).status,'interrupted');
+  assert.equal(wait(first).code,0);
+  writeFileSync(join(d,'jobs',first+'.json'),JSON.stringify({...job(first),verifiedAt:Date.now()-86401_000}));
+  call('status');
+  assert.ok(!existsSync(join(d,'jobs',first+'.log')));
+  assert.equal(job(lost).status,'interrupted');
+});
 
 await test('auto-sizes profiles for weak, mid, and strong laptops', async (d) => {
   const weak = JSON.parse(runSync(d, ['status'], { RAFPOT_QUEUE_CPUS: '8', RAFPOT_QUEUE_MEM_GB: '16' }).stdout).profile;
@@ -96,7 +238,6 @@ await test('auto-sizes profiles for weak, mid, and strong laptops', async (d) =>
   ]) assert.equal(JSON.parse(runSync(d, ['status'], profile).stdout).profile.heavySlots, 1);
 });
 
-const strong = { RAFPOT_QUEUE_CPUS: '18', RAFPOT_QUEUE_MEM_GB: '128', RAFPOT_QUEUE_CPU_SPARE: '0.8' };
 const prefs = join(dirname(script), '..', 'rafpot-preferences', 'prefs.mjs');
 const setMode = (dir, mode) => execFileSync(process.execPath, [prefs, 'set', 'queueMode', JSON.stringify(mode)], { env: baseEnv(dir) });
 function workspace(dir, name) {
@@ -163,12 +304,56 @@ await test('strong profile admits a second isolated checkout plus one light job,
   assert.equal(runSync(d, ['light', '--priority', '--', 'echo']).code, 1);
 });
 
+await test('one spare short check gets through under stale load, memory pressure always blocks', async d => {
+  const file = join(d, 'state.json');
+  const heavy = { lane: 'heavy', id: 'h', pid: process.pid, startedAt: Date.now() - 6000 };
+  writeFileSync(file, JSON.stringify({ active: [heavy, {...heavy,lane:'light',id:'l'}], waiting: [] }));
+  const env = { ...strong, RAFPOT_QUEUE_CPU_SPARE: '0.30', RAFPOT_QUEUE_LOAD: '17' };
+  const r = await runAsync(d, ['quick','--run','probe','--kind','lint','--',process.execPath,'-v'],env);
+  assert.equal(r.code, 0);
+  const stats = JSON.parse(runSync(d, ['stats','--run','probe']).stdout);
+  assert.equal(stats.quick.withinMinute, 1);
+  assert.equal(stats.extraLight, 1);
+  writeFileSync(file, JSON.stringify({ active: [], waiting: [] }));
+  const p = spawn(process.execPath,[script,'heavy','--','never-run'],{
+    cwd:d, env:baseEnv(d,{...strong,RAFPOT_QUEUE_MEM_PRESSURE:'warning',RAFPOT_QUEUE_LOAD_BYPASS_MS:'0'})
+  });
+  const closed = once(p,'close');
+  try {
+    await until(() => JSON.parse(readFileSync(file)).waiting[0]?.reason === 'memory pressure warning');
+  } finally { p.kill('SIGTERM'); await closed; }
+});
+
+await test('learn only from successful matching project checks and keep a third slot experimental', async d => {
+  const {job,submit,wait,call} = fixture(d);
+  const id = submit('process.exit(0)','quick');
+  assert.equal(wait(id).code,0);
+  const history = join(d,'history.jsonl');
+  const slow = {...parseEvents(history)[0], runMs:100_000};
+  const samples = [slow,{...slow,project:'elsewhere'},{...slow,kind:'other'},{...slow,exitCode:1}];
+  writeFileSync(history,samples.map(s=>JSON.stringify(s)+'\n').join(''));
+  const next = submit('','quick');
+  assert.equal(wait(next).code,0);
+  assert.equal(job(next).lane,'light');
+  assert.equal(job(next).quick,false);
+  writeFileSync(history,JSON.stringify(slow)+'\n'+JSON.stringify(slow)+'\n');
+  const third = submit('','quick');
+  assert.equal(wait(third).code,0);
+  assert.equal(job(third).lane,'heavy');
+  assert.equal(job(third).isolated,false);
+  assert.equal(JSON.parse(call('stats','--run','r')).reclassified,1);
+  for (const [cpus,slots] of [['8',1],['12',1],['18',3]]) {
+    const r = runSync(d,['status'],{...strong,RAFPOT_QUEUE_CPUS:cpus,RAFPOT_QUEUE_TRIAL_SLOTS:'3'});
+    assert.equal(JSON.parse(r.stdout).profile.heavySlots,slots);
+  }
+});
+
 await test('no second admission on weak or mid machines, under pressure, without readings, or in the same checkout', async d => {
   const a = workspace(d, 'first'), b = workspace(d, 'second');
   const log = join(d, 'times');
   for (const extra of [
     { RAFPOT_QUEUE_CPUS: '8' }, { RAFPOT_QUEUE_MEM_GB: '32' }, { RAFPOT_QUEUE_CPU_SPARE: '0.49' },
-    { RAFPOT_QUEUE_CPU_SPARE: 'unknown' }, { RAFPOT_QUEUE_MEM_PRESSURE: 'warning' },
+    { RAFPOT_QUEUE_CPU_SPARE: 'unknown' },
     { RAFPOT_QUEUE_LOAD: '99' }, { RAFPOT_QUEUE_LOAD: 'unknown' }, {},
   ]) {
     const env = { ...strong, RAFPOT_QUEUE_LOAD_BYPASS_MS: '0', ...extra };
@@ -444,8 +629,9 @@ function integration(dir) {
   git('init', '-b', 'integration');
   commit('start');
   const batch = join(dirname(script), 'batch.mjs');
+  const env = baseEnv(join(dir, '.git', 'test-queue'));
   const invoke = (...args) => JSON.parse(execFileSync(process.execPath, [batch, ...args], {
-    cwd: dir, stdio: 'pipe', encoding: 'utf8',
+    cwd: dir, stdio: 'pipe', encoding: 'utf8', env,
   }));
   const { run, startSha, reportsDir } = invoke('start');
   const call = (...args) => invoke(run, ...args);
@@ -468,6 +654,26 @@ function integration(dir) {
   const pass = sha => call('pass', sha);
   return { call, add, commit, git, pass, report, run, startSha };
 }
+
+await test('a verified batch starts expiry for just its own checks and tickets', d => {
+  const { run, add, call, pass } = integration(d);
+  const queue = join(d, '.git', 'test-queue');
+  add('42');
+  const { checkSha } = call('check');
+  const verify = ticket => {
+    const result = runSync(queue, ['submit', 'quick', '--run', run, '--ticket', ticket, '--kind', 'syntax',
+      '--', process.execPath, '-v'], strong, d);
+    assert.equal(result.code, 0, result.stderr);
+    const id = result.stdout.trim();
+    assert.equal(runSync(queue, ['wait', id], strong, d).code, 0);
+    return () => JSON.parse(readFileSync(join(queue, 'jobs', id + '.json')));
+  };
+  const ticket = verify('42'), batch = verify('batch'), pending = verify('43');
+  assert.equal(ticket().verifiedAt, undefined);
+  pass(checkSha);
+  assert.ok(ticket().verifiedAt && batch().verifiedAt);
+  assert.equal(pending().verifiedAt, undefined);
+});
 
 await test('five staggered merges trigger verification, and only a pass on the pinned tip releases them', d => {
   const { add, call, git, commit, pass } = integration(d);

@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.20.0 (2026-12-24)
+
 - Build tickets submits independent final checks together on committed code and collects every result. Proven isolation stays with a light check if it moves to heavy. Any needed extra opinion now comes before final checks.
 - New runs verify existing review files and queue results before recording a merge and check the pinned batch results before passing. Running builds keep their existing records and commands.
 

@@ -4,6 +4,9 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- Build tickets submits independent final checks together on committed code and collects every result. Proven isolation stays with a light check if it moves to heavy. Any needed extra opinion now comes before final checks.
+- New runs verify existing review files and queue results before recording a merge and check the pinned batch results before passing. Running builds keep their existing records and commands.
+
 ## 1.19.0 (2026-12-23)
 
 - Build tickets now uses quick lint during development when the project supports it. The normal lint command still runs on finished work, with all type-aware checks, formatting and project requirements intact. Unsupported projects keep their normal command.

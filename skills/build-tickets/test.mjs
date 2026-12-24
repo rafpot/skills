@@ -298,6 +298,43 @@ await test('cancel only queued work and refuse stale edits before execution or a
   assert.equal(job(stale).status,'stale');
 });
 
+await test('final checks validate the full set and clean checkout before launching, then collect every result', d => {
+  const { root, env, file, call, job } = fixture(d);
+  const run = rows => spawnSync(process.execPath, [script,'final','--run','r','--ticket','#14'],
+    { cwd: root, env, encoding: 'utf8', input: JSON.stringify(rows), timeout: 20000 });
+  const first = ['heavy','--kind','server','--',process.execPath,'-e','console.log("red");process.exit(23)'];
+  const last = ['light','--kind','types','--',process.execPath,'-e','console.log("green")','--','--test'];
+  const jobs = () => JSON.parse(call('jobs','--run','r'));
+  assert.equal(run([first, ['heavy','--kind','empty','--']]).status,1);
+  assert.equal(run([first,first]).status,1);
+  assert.equal(run([first, ['heavy','--run','other','--kind','x','--','echo']]).status,1);
+  const pending = join(root,'untracked');
+  writeFileSync(pending,'work');
+  assert.match(run([first]).stderr,/Commit changes/);
+  rmSync(pending);
+  writeFileSync(file,'dirty');
+  assert.match(run([first]).stderr,/Commit changes/);
+  execFileSync('git',['add','code'],{cwd:root});
+  assert.match(run([first]).stderr,/Commit changes/);
+  assert.equal(jobs().length,0);
+  execFileSync('git',['restore','--staged','--worktree','code'],{cwd:root});
+  const result = run([first,last]);
+  assert.equal(result.status,23,result.stderr);
+  assert.match(result.stdout,/red[\s\S]*green/);
+  const ids = [...result.stderr.matchAll(/submitted \S+ ([0-9a-f]{24})/g)].map(m=>m[1]);
+  assert.equal(ids.length,2);
+  assert.deepEqual(ids.map(id => job(id).status),['failed','passed']);
+  assert.equal(job(ids[0]).fingerprint,job(ids[1]).fingerprint);
+  for (const item of jobs()) {
+    assert.equal(item.committed,true);
+    assert.deepEqual(item.finalKinds,['server','types']);
+    assert.doesNotMatch(JSON.stringify(item),/console\.log/);
+  }
+  const again = runSync(d,['wait',...ids],strong,root);
+  assert.equal(again.code,23);
+  assert.match(again.stdout,/green/);
+});
+
 await test('a new submission retires only superseded waiters in its run, ticket and checkout', async d => {
   const {root, env, call, state, job, wait, submit} = fixture(d);
   const git = (...args) => execFileSync('git', args, {cwd: root, stdio: 'pipe'});
@@ -484,7 +521,7 @@ await test('strong profile admits a second isolated checkout plus one light job,
   assert.ok(Math.max(...events.map(e => e.s)) < Math.min(...events.map(e => e.e)));
   const stats = JSON.parse(runSync(d, ['stats', '--run', 'trial']).stdout);
   assert.deepEqual([stats.overlapped, stats.integration.jobs, stats.builder.jobs], [2, 1, 1]);
-  assert.equal(runSync(d, ['light', '--isolated', '--', 'echo']).code, 1);
+  assert.equal(runSync(d, ['light', '--isolated', '--', 'echo']).code, 0);
   assert.equal(runSync(d, ['light', '--priority', '--', 'echo']).code, 1);
 });
 
@@ -526,6 +563,12 @@ await test('learn only from successful matching project checks and keep a third 
   assert.equal(job(third).lane,'heavy');
   assert.equal(job(third).isolated,false);
   assert.equal(JSON.parse(call('stats','--run','r')).reclassified,1);
+  const paired = call('submit','quick','--isolated','--kind','unit','--ticket','14','--run','r','--',process.execPath,'-v');
+  assert.equal(wait(paired).code,0);
+  assert.equal(job(paired).lane,'heavy');
+  assert.equal(job(paired).isolated,true);
+  assert.equal(canPair(job(paired),job(paired)),false);
+  assert.equal(canPair(job(paired),{ workspace: 'another', isolated: true }),true);
   for (const [cpus,slots] of [['8',1],['12',1],['18',3]]) {
     const r = runSync(d,['status'],{...strong,RAFPOT_QUEUE_CPUS:cpus,RAFPOT_QUEUE_TRIAL_SLOTS:'3'});
     assert.equal(JSON.parse(r.stdout).profile.heavySlots,slots);
@@ -870,7 +913,7 @@ await test('propagates non-zero exit codes, supports --sh, and records history',
 
 // Use disposable integration branches with real commits. These tests never
 // depend on the maintainer's identity, signing settings, checkout or queue.
-function integration(dir) {
+function integration(dir, { legacy = true } = {}) {
   const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString().trim();
   const commit = message => {
     git('-c', 'user.name=Builder', '-c', 'user.email=builder@example.org', 'commit',
@@ -885,6 +928,14 @@ function integration(dir) {
     cwd: dir, stdio: 'pipe', encoding: 'utf8', env,
   }));
   const { run, startSha, reportsDir } = invoke('start');
+  // Existing batch and legacy review cases exercise records from before
+  // committed receipts. New runs exercise the real ready gate below.
+  if (legacy) {
+    const path = join(dir,'.git','rafpot-build-tickets',run+'.json');
+    const state = JSON.parse(readFileSync(path));
+    delete state.ready;
+    writeFileSync(path,JSON.stringify(state));
+  }
   const call = (...args) => invoke(run, ...args);
   const add = (id, ...flags) => {
     commit(id);
@@ -905,6 +956,79 @@ function integration(dir) {
   const pass = sha => call('pass', sha);
   return { call, add, commit, git, pass, report, run, startSha };
 }
+
+await test('new runs check actual reviews and committed receipts before merge, at add and at batch pass', d => {
+  const {git,call,commit,run} = integration(d,{legacy:false});
+  const queue = join(d,'.git','test-queue');
+  const submit = (ticket,kind,code='',flags=['--committed']) => {
+    const job = runSync(queue,['submit','quick','--run',run,'--ticket',ticket,'--kind',kind,...flags,
+      '--',process.execPath,'-e',code],strong,d);
+    assert.equal(job.code,0,job.stderr);
+    return job.stdout.trim();
+  };
+  const wait = (id,code=0) => assert.equal(runSync(queue,['wait',id],strong,d).code,code);
+  const findings = 'docs/review/change-review-findings.md';
+  const ready = (sha,checks='unit',...paths) => call('ready','#42',sha,'--checks',checks,'--reviews',findings,...paths);
+  git('switch','-c','ticket');
+  mkdirSync(join(d,'docs/review'),{recursive:true});
+  writeFileSync(join(d,findings),'  ');
+  git('add',findings);
+  const empty = commit('empty review');
+  git('switch','integration');
+  assert.throws(()=>ready(empty),/empty committed review/);
+  git('switch','ticket');
+  writeFileSync(join(d,findings),'Reviewed');
+  git('add',findings);
+  const sha = commit('fix and report');
+  wait(submit('42','unit','',[]));
+  git('switch','integration');
+  assert.throws(()=>ready(sha),/passing committed check/);
+  assert.throws(()=>ready(sha,'unit','docs/review/missing-review-findings.md'),/missing or empty/);
+  git('switch','ticket');
+  wait(submit('42','unit'));
+  wait(submit('42','unit','process.exit(2)'),2);
+  git('switch','integration');
+  assert.throws(()=>ready(sha),/passing committed check/);
+  git('switch','ticket');
+  wait(submit('42','unit'));
+  git('switch','integration');
+  assert.throws(()=>ready(sha,'unit,missing'),/missing/);
+  assert.throws(()=>ready(sha,'none'),/missing final check unit/);
+  assert.equal(ready(sha).ready['42'].sha,sha);
+  git('-c','user.name=Builder','-c','user.email=builder@example.org','merge','--no-ff','-m','merge','ticket');
+  assert.throws(()=>call('add','43'),/run ready/);
+  const {checkSha} = call('add','#42','--shared');
+  assert.throws(()=>call('pass',checkSha,'--checks','unit'),/passing committed check/);
+  const pass = () => call('pass',checkSha,'--checks','suite,guards,types');
+  const group = spawnSync(process.execPath,[script,'final','--run',run,'--ticket','batch'],{
+    cwd: d, env: baseEnv(queue,strong), encoding:'utf8', timeout:20000,
+    input:JSON.stringify(['guards','types'].map(kind=>['quick','--kind',kind,'--',process.execPath,'-v']))
+  });
+  assert.equal(group.status,0,group.stderr);
+  assert.throws(()=>call('pass',checkSha,'--checks','guards'),/missing final check types/);
+  const id = submit('batch','suite','setTimeout(()=>{},1500)');
+  assert.throws(pass,/outstanding/);
+  wait(id);
+  writeFileSync(join(d,'scratch'),'changed since verification');
+  assert.throws(pass,/passing committed check/);
+  rmSync(join(d,'scratch'));
+  assert.deepEqual(pass().lastVerified,['42']);
+  assert.throws(()=>call('ready','43',sha,'--checks','none','--reviews',findings),/missing or empty/);
+});
+
+await test('batch-only ticket accepts a fast-forward but cannot substitute an untested tip', d => {
+  const {git,call,commit} = integration(d,{legacy:false});
+  const report = 'docs/review/design-review-findings.md';
+  mkdirSync(join(d,'docs/review'),{recursive:true});
+  writeFileSync(join(d,report),'No issues');
+  git('add',report);
+  const sha = commit('implementation');
+  call('ready','55',sha,'--checks','none','--reviews',report);
+  commit('unexpected edit');
+  assert.throws(()=>call('add','55'),/exact ready commit/);
+  call('ready','55',git('rev-parse','HEAD'),'--checks','none','--reviews',report);
+  assert.equal(call('add','55').pending[0].id,'55');
+});
 
 await test('a verified batch starts expiry for just its own checks and tickets', d => {
   const { run, add, call, pass } = integration(d);

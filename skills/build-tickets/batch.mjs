@@ -5,15 +5,56 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { markVerified } from './queue-jobs.mjs';
+import { fileURLToPath } from 'node:url';
+import { markVerified, revision } from './queue-jobs.mjs';
 import { ticketEvidence, batchEvidence } from './review-evidence.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const usage = `node batch.mjs start
+node batch.mjs <run> ready <ticket> <final-sha> --checks <kinds|none> --reviews <findings-path>...
 node batch.mjs <run> add <ticket> [--shared]
 node batch.mjs <run> check [reason] | fail <ticket|--baseline|--integration> | status
-node batch.mjs <run> pass <checked-sha>
+node batch.mjs <run> pass <checked-sha> --checks <kinds>
 Legacy holds: repair <held-ticket>... | adjudicate <held-ticket> <checked-sha> <ruling>`;
+
+// Use the queue's existing liveness checks. An abandoned runner must not
+// look live forever, and a surviving child must not be launched twice.
+function checkJobs(run, ticket, sha, checks, pending = []) {
+  if (!checks || (ticket === 'batch' && checks === 'none')) throw new Error(usage);
+  const queue = fileURLToPath(new URL('./queue.mjs', import.meta.url));
+  const jobs = JSON.parse(execFileSync(process.execPath, [queue, 'jobs', '--run', run],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 ** 2 }));
+  const scope = new Set([ticket, ...pending.map(t => t.id)]);
+  const open = jobs.find(j => scope.has(j.ticket) && !j.endedAt);
+  if (open) throw new Error('outstanding check ' + open.kind + ' ' + open.id);
+
+  const required = new Set(checks === 'none' ? [] : checks.split(','));
+  const rows = jobs.filter(j => j.ticket === ticket && j.head === sha);
+  // A receipt covers its whole group, even after a partial submission.
+  for (const job of rows.filter(j => j.committed))
+    for (const kind of job.finalKinds ?? [job.kind])
+      if (!required.has(kind)) throw new Error('missing final check ' + kind);
+  const fingerprint = ticket === 'batch' ? revision().fingerprint : null;
+  return [...required].map(kind => {
+    const job = rows.findLast(j => j.kind === kind);
+    if (!job?.committed || job.status !== 'passed' || job.exitCode !== 0 ||
+        (fingerprint && job.fingerprint !== fingerprint))
+      throw new Error('need a passing committed check for ' + kind + ' at ' + sha);
+    return job.id;
+  });
+}
+
+function checkTicket(run, ticket, plan, previous) {
+  const { sha, reviews, checks } = plan;
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha) || !reviews.length ||
+      new Set(reviews).size !== reviews.length) throw new Error(usage);
+  const added = git('diff', '--name-only', '-z', '--diff-filter=A', previous + '...' + sha, '--', 'docs/review/').split('\0');
+  for (const path of reviews) {
+    if (!added.includes(path) || !path.endsWith('-review-findings.md') || !git('show', sha + ':' + path))
+      throw new Error('missing or empty committed review for this ticket: ' + path);
+  }
+  return checkJobs(run, ticket, sha, checks);
+}
 
 function main([id, action, ...args]) {
   if (!id || id === '--help') return console.log(usage);
@@ -25,7 +66,7 @@ function main([id, action, ...args]) {
   const branch = git('branch', '--show-current');
   const head = git('rev-parse', 'HEAD');
   const state = start
-    ? { run, branch, startSha: head, base: head, verified: [], pending: [], repairs: [], checkSha: null }
+    ? { run, branch, startSha: head, base: head, verified: [], pending: [], repairs: [], checkSha: null, ready: {} }
     : JSON.parse(readFileSync(path, 'utf8'));
   if (!branch || branch !== state.branch) throw new Error('use the integration branch ' + state.branch);
   // Runs opened by 1.9 have only the last technical baseline.
@@ -49,7 +90,21 @@ function main([id, action, ...args]) {
     if (!pending.length && !repairs.length) throw new Error('no pending tickets');
   };
 
-  if (action === 'add') {
+  // Only new runs have a ready map. A reload must not retroactively require
+  // committed receipts from work already dispatched by an older skill.
+  if (state.ready && ['ready', 'add', 'fail'].includes(action) && args[0]) {
+    args[0] = args[0].replace(/^#/, '');
+    const attribution = action === 'fail' && ['--baseline', '--integration'].includes(args[0]);
+    if (!attribution && (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(args[0]) || args[0] === 'batch'))
+      throw new Error('use a queue-safe ticket ID');
+  }
+  if (action === 'ready' && state.ready) {
+    const [ticket, sha, flag, checks, reviewFlag, ...reviews] = args;
+    if (flag !== '--checks' || reviewFlag !== '--reviews' || known(ticket)) throw new Error(usage);
+    const plan = { sha, checks, reviews };
+    checkTicket(run, ticket, plan, previous);
+    state.ready[ticket] = plan;
+  } else if (action === 'add') {
     const [ticket, ...flags] = args;
     if (!ticket?.trim() || ticket.startsWith('--')) throw new Error(usage);
     if (checking) throw new Error('finish the current batch before merging more tickets');
@@ -59,6 +114,18 @@ function main([id, action, ...args]) {
     const evidence = ticketEvidence(flags, state, ticket, head, previous);
     assertAdvance();
     if (head === previous) throw new Error('record each ticket immediately after its merge');
+    if (state.ready) {
+      const plan = Object.hasOwn(state.ready, ticket) && state.ready[ticket];
+      if (!plan) throw new Error('run ready for this ticket before merging');
+      const parents = git('show', '-s', '--format=%P', head).split(' ');
+      if (plan.sha !== head && !(parents.length === 2 && parents[0] === previous && parents[1] === plan.sha))
+        throw new Error('merge the exact ready commit or recheck the changed ticket');
+      if (plan.sha !== head && git('diff', '--name-only', plan.sha, head, '--', ...plan.reviews))
+        throw new Error('restore the ticket review files dropped or changed during merge');
+      const jobs = checkTicket(run, ticket, plan, previous);
+      evidence.handoff = { ...plan, jobs };
+      delete state.ready[ticket];
+    }
     pending.push({ id: ticket, sha: head, visual: flags.includes('--visual'), ...evidence });
     if (pending.length >= 5) pin('five');
     else if (flags.includes('--shared')) pin('sensitive');
@@ -100,7 +167,7 @@ function main([id, action, ...args]) {
     if (repairs.length < 3) repairs.push(ticket);
     else state.escalated = true;
     state.checkSha = null;
-  } else if (action === 'pass' && args.length >= 1 && args.length <= 2) {
+  } else if (action === 'pass' && args.length >= 1 && args.length <= (state.ready ? 3 : 2)) {
     requirePending();
     const [checkedSha] = args;
     if (checkedSha !== state.checkSha || head !== state.checkSha)
@@ -109,6 +176,10 @@ function main([id, action, ...args]) {
       throw new Error('tracked files differ from the checked commit. Verify a clean integration checkout');
     const batch = { sha: head, tickets: pending, repairs, escalated: !!state.escalated,
       trigger: state.trigger ?? 'legacy' };
+    if (state.ready) {
+      if (args[1] !== '--checks') throw new Error(usage);
+      batch.jobs = checkJobs(run, 'batch', head, args[2], pending);
+    }
     // An old hold can only clear through its own explicit repair or adjudication.
     const review = args.length === 2 ? batchEvidence(args[1], state, head) : undefined;
     state.held = state.held.filter(h => !pending.some(t => t.structuralRepair && t.id === h.ticket));
@@ -138,7 +209,7 @@ function main([id, action, ...args]) {
   const tickets = verified.flatMap(b => b.tickets).filter(t => !t.structuralRepair && released(t));
   console.log(JSON.stringify({
     run, branch, startSha: state.startSha, historyPartial: !!state.historyPartial, reportsDir,
-    base: state.base, pending: state.pending, checkSha: state.checkSha, held: state.held,
+    base: state.base, pending: state.pending, ready: state.ready, checkSha: state.checkSha, held: state.held,
     next: state.checkSha ? 'verify' : state.escalated ? 'escalate' : state.repairs.length ? 'repair' : 'collect',
     trigger: state.trigger ?? null, failedSha: state.failedSha ?? null,
     repairs: state.repairs, adjudications: state.adjudications ?? [],

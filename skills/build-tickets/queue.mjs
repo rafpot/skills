@@ -4,7 +4,8 @@
 // think in the cloud while taking turns on the local CPU and RAM.
 //
 //   node queue.mjs submit quick|light|heavy --run <run> --ticket <id> --kind <name> -- <cmd> [args...]
-//   node queue.mjs jobs --run <run> | wait <id> | cancel <id>
+//   node queue.mjs final --run <run> --ticket <id>  # JSON array of submit arguments on stdin
+//   node queue.mjs jobs --run <run> | wait <id>... | cancel <id>
 //   node queue.mjs light [--label <name>] -- <cmd> [args...]
 //   node queue.mjs heavy [--isolated] [--priority] [--label <name>] -- <cmd> [args...]
 //   node queue.mjs light [--label <name>] --sh "<shell command>"
@@ -445,7 +446,13 @@ function parseArgs(argv) {
   if (!cmd || cmd === '-h' || cmd === '--help') return { mode: 'help' };
   if (cmd === 'runner' && process.send) return { mode: 'runner' };
   if (cmd === 'jobs' && rest[0] === '--run') return { mode: 'jobs', run: runId(rest[1]) };
-  if (cmd === 'wait' || cmd === 'cancel') return { mode: cmd, id: rest[0] };
+  if (cmd === 'wait' && rest.length) return { mode: cmd, ids: rest };
+  if (cmd === 'cancel') return { mode: cmd, id: rest[0] };
+  if (cmd === 'final') {
+    if (rest.length !== 4 || rest[0] !== '--run' || rest[2] !== '--ticket')
+      throw new Error('usage: final --run <run> --ticket <id> with JSON on stdin');
+    return { mode: cmd, run: runId(rest[1]), ticket: runId(rest[3].replace(/^#/, '')) };
+  }
   if (cmd === 'status') return { mode: 'status' };
   if (cmd === 'stats') {
     if (rest.length !== 2 || rest[0] !== '--run') throw new Error('usage: stats --run <id>');
@@ -459,7 +466,7 @@ function parseArgs(argv) {
     throw new Error(`expected light, heavy, status or stats (got "${cmd}")`);
   }
   let run, kind, ticket, owner;
-  let label = '', priority = false, isolated = false;
+  let label = '', priority = false, isolated = false, committed = false;
   let shellCmd = null;
   let cmdArgs = [];
   for (let i = 0; i < rest.length; i++) {
@@ -467,10 +474,14 @@ function parseArgs(argv) {
     if (a === '--') {
       cmdArgs = rest.slice(i + 1);
       break;
-    } else if (a === '--priority' || a === '--isolated') {
-      if (cmd !== 'heavy') throw new Error(a + ' requires the heavy lane');
-      if (a === '--priority') priority = true;
-      else isolated = true;
+    } else if (a === '--isolated') {
+      isolated = true;
+    } else if (a === '--committed') {
+      if (mode !== 'submit') throw new Error('--committed requires submit');
+      committed = true;
+    } else if (a === '--priority') {
+      if (cmd !== 'heavy') throw new Error('--priority requires the heavy lane');
+      priority = true;
     } else if (a === '--kind') {
       kind = runId(rest[++i]);
     } else if (a === '--ticket') {
@@ -494,9 +505,10 @@ function parseArgs(argv) {
     throw new Error('missing command after "--" or "--sh"');
   }
   if (mode === 'submit' && (!run || !ticket || !kind)) throw new Error('submit requires --run, --ticket and --kind');
+  if (committed && kind === 'none') throw new Error('none is reserved for deferred checks');
   if (quick && !kind) throw new Error('quick requires --kind');
   return {
-    mode, kind, ticket, owner, quick,
+    mode, kind, ticket, owner, quick, committed,
     lane: cmd,
     run,
     label: label || cmd + ' check',
@@ -504,6 +516,59 @@ function parseArgs(argv) {
     shellCmd,
     cmdArgs,
   };
+}
+
+// Validate the whole set before starting anything. Commands stay in memory.
+// Announce each durable ID as soon as its runner acknowledges registration.
+async function submitFinal({ run, ticket }) {
+  let rows;
+  try { rows = JSON.parse(readFileSync(0, 'utf8')); }
+  catch { throw new Error('final expects a JSON array of submit argument arrays'); }
+  if (!Array.isArray(rows) || !rows.length) throw new Error('expected at least one check');
+  const checks = rows.map(row => {
+    if (!Array.isArray(row) || !row.every(arg => typeof arg === 'string') ||
+        !['quick', 'light', 'heavy'].includes(row[0]))
+      throw new Error('each check needs a lane and submit arguments');
+    const [lane, ...args] = row;
+    const job = parseArgs(['submit', lane, '--run', run, '--ticket', ticket, ...args]);
+    if (job.run !== run || job.ticket !== ticket || (job.priority && ticket !== 'batch'))
+      throw new Error('keep the assigned run and ticket, and reserve priority for batch checks');
+    return job;
+  });
+  const kinds = checks.map(job => job.kind);
+  if (new Set(kinds).size !== kinds.length || kinds.includes('none'))
+    throw new Error('use distinct check kinds, reserving none for deferred work');
+  const origin = { ...revision(true, ticket === 'batch'), finalKinds: kinds };
+  const ids = [];
+  try {
+    for (const job of checks) {
+      const id = await submit(job, origin);
+      console.error('[queue] submitted ' + job.kind + ' ' + id);
+      ids.push(id);
+    }
+  } catch (err) {
+    console.error('[queue] incomplete submission. Inspect jobs --run ' + run + ' before resubmitting.');
+    await waitFor(ids);
+    throw err;
+  }
+  return ids;
+}
+
+async function waitFor(ids) {
+  let failure = 0;
+  for (const id of ids) {
+    try {
+      const code = await collect(id, reconcile, POLL_MS, job => {
+        if (identity().workspace !== job.workspace) throw new Error('collect from the original worktree');
+        checkRevision(job);
+      });
+      failure ||= code;
+    } catch (err) {
+      console.error('queue: ' + err.message);
+      failure ||= 1;
+    }
+  }
+  process.exitCode = failure;
 }
 
 function spawnCommand(parsed) {
@@ -726,9 +791,12 @@ try {
       process.once('disconnect', () => reject(new Error('submitter disconnected before sending a command')));
     });
     await runJob(data);
+  } else if (parsed.mode === 'final') {
+    pruneJobs();
+    await waitFor(await submitFinal(parsed));
   } else if (parsed.mode === 'submit') {
     pruneJobs();
-    await submit(parsed);
+    console.log(await submit(parsed));
   } else if (parsed.mode === 'jobs') {
     const rows = listJobs(parsed.run);
     for (const row of rows) reconcile(row);
@@ -736,20 +804,19 @@ try {
     const current = new Map([...live.active, ...live.waiting].map(job => [job.id, job]));
     console.log(JSON.stringify(listJobs(parsed.run).map(row => current.get(row.id) ?? row), null, 2));
   } else if (parsed.mode === 'wait') {
-    await collect(parsed.id, reconcile, POLL_MS, job => {
-      if (identity().workspace !== job.workspace) throw new Error('collect from the original worktree');
-      checkRevision(job);
-    });
+    await waitFor(parsed.ids);
   } else if (parsed.mode === 'cancel') {
     cancel(parsed.id);
   } else if (parsed.mode === 'help') {
     process.stdout.write(
       'usage:\n' +
       '  node queue.mjs submit quick|light|heavy --run <run> --ticket <id|batch> --kind <check> [--owner <name>] [flags] -- <cmd> [args...]\n' +
-      '  node queue.mjs jobs --run <run> | wait <id> | cancel <id>\n' +
+      '  node queue.mjs final --run <run> --ticket <id>   # JSON array of submit argument arrays on stdin\n' +
+      '  node queue.mjs jobs --run <run> | wait <id>... | cancel <id>\n' +
       '  node queue.mjs light|heavy [--isolated] [--priority] [--run <id>] [--label <name>] -- <cmd> [args...]\n' +
       '  node queue.mjs light|heavy [--isolated] [--priority] [--run <id>] [--label <name>] --sh "<shell command>"\n' +
-      '  --isolated and --priority apply only to heavy checks.\n' +
+      '  submit --committed checks for pending edits. final always checks before submitting.\n' +
+      '  --isolated applies on any lane. --priority applies only to heavy checks.\n' +
       '  node queue.mjs status\n  node queue.mjs stats --run <id>\n'
     );
   } else if (parsed.mode === 'stats') {

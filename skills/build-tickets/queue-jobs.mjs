@@ -86,7 +86,7 @@ export function pruneJobs({ force = false } = {}) {
 
 // A dirty tree is valid for TDD. Hash the index plus actual changed and
 // untracked file contents, including edits that don't change Git's status flags.
-export function revision() {
+export function revision(committed = false, batch = false) {
   const git = (...args) => execFileSync('git', args, {
     stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 ** 2,
   });
@@ -111,22 +111,25 @@ export function revision() {
       } finally { closeSync(fd); }
     } else throw new Error('cannot verify a changed submodule or special file');
   }
-  return { head, fingerprint: hash.digest('hex') };
+  // Builder checkouts are dedicated. Integration may contain unrelated user
+  // files, which remain covered by the fingerprint through batch pass.
+  if (committed) {
+    const dirty = git('-C', root, 'status', '--porcelain', batch ? '-uno' : '-unormal').toString();
+    if (dirty) throw new Error('Commit changes before final checks:\n' + dirty);
+  }
+  return { head, fingerprint: hash.digest('hex'), committed };
 }
 
-export async function submit(parsed) {
+export async function submit(parsed, origin = revision(parsed.committed, parsed.ticket === 'batch')) {
   mkdirSync(jobs, { recursive: true, mode: 0o700 });
   const id = newId();
-  const data = { ...parsed, id, origin: revision(), launch: 'detached' };
+  const data = { ...parsed, id, origin, launch: 'detached' };
   if (process.platform === 'darwin') {
     const { handoff } = await import('./queue-launch.mjs');
-    if (await handoff(data)) {
-      console.log(id);
-      return;
-    }
+    if (await handoff(data)) return id;
   }
   await startRunner(data);
-  console.log(id);
+  return id;
 }
 
 export async function startRunner(data) {
@@ -160,13 +163,11 @@ export async function collect(id, reconcile, delay, verify) {
         try { verify(job); }
         catch (err) {
           console.error('[queue] ' + id + ' stale for this checkout: ' + err.message);
-          process.exitCode = 125;
-          return;
+          return 125;
         }
       }
       console.error('[queue] ' + id + ' ' + job.status + (job.detail ? ': ' + job.detail : ''));
-      process.exitCode = job.exitCode;
-      return;
+      return job.exitCode;
     }
     reconcile(job);
     await new Promise(resolve => setTimeout(resolve, delay));

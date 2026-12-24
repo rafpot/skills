@@ -335,6 +335,31 @@ await test('final checks validate the full set and clean checkout before launchi
   assert.match(again.stdout,/green/);
 });
 
+await test('final runs quick and marked prerequisites first and keeps the whole plan on failures', d => {
+  const {root,env,call} = fixture(d);
+  const run = (quick,format) => spawnSync(process.execPath,[script,'final','--run','r','--ticket','14'],{
+    cwd: root,env,encoding:'utf8',timeout:20000,input:JSON.stringify([
+      ['heavy','--kind','suite','--',process.execPath,'-e','console.log("suite ran")'],
+      ['light','--first','--kind','format','--',process.execPath,'-e','process.exit('+format+')'],
+      ['quick','--kind','lint-fast-focused','--',process.execPath,'-e','process.exit('+quick+')']
+    ])
+  });
+  const jobs = () => JSON.parse(call('jobs','--run','r'));
+  assert.equal(run(23,0).status,23);
+  assert.equal(run(0,24).status,24);
+  assert.equal(jobs().length,4);
+  for (const item of jobs()) {
+    assert.notEqual(item.kind,'suite');
+    assert.deepEqual(item.finalKinds,['suite','format','lint-fast-focused']);
+  }
+  const passed = run(0,0);
+  assert.equal(passed.status,0,passed.stderr);
+  assert.match(passed.stdout,/suite ran/);
+  const last = jobs().slice(-3);
+  assert.equal(last[2].kind,'suite');
+  assert.ok(last[2].enqueuedAt >= Math.max(last[0].endedAt,last[1].endedAt));
+});
+
 await test('a new submission retires only superseded waiters in its run, ticket and checkout', async d => {
   const {root, env, call, state, job, wait, submit} = fixture(d);
   const git = (...args) => execFileSync('git', args, {cwd: root, stdio: 'pipe'});
@@ -357,11 +382,17 @@ await test('a new submission retires only superseded waiters in its run, ticket 
   const ids = [];
   try {
     await until(() => job(running).childPid);
+    assert.equal(runSync(d,['quiet'],strong,sibling).code,0);
     const old = queue('suite'), oldOther = queue('browser');
     ids.push(old, oldOther);
     const otherTicket = queue('suite', '15'), otherRun = queue('suite', '14', 'other');
     const otherTree = queue('suite', '14', 'r', sibling);
     ids.push(otherTicket, otherRun, otherTree);
+    const busy = runSync(d,['quiet'],strong,root);
+    assert.equal(busy.code,1);
+    for (const id of [running,old,otherTicket,otherRun]) assert.ok(busy.stderr.includes(id));
+    assert.ok(!busy.stderr.includes(otherTree));
+    assert.equal(runSync(d,['quiet'],strong,sibling).code,1);
     git('-c', 'user.name=Builder', '-c', 'user.email=builder@example.org', 'commit', '--allow-empty', '-qm', 'review');
     const first = queue('suite'), second = queue('suite');
     ids.push(first, second);
@@ -391,6 +422,7 @@ await test('a new submission retires only superseded waiters in its run, ticket 
     await until(() => [running, ...ids].every(id => job(id).endedAt));
   }
   assert.match(wait(running).stdout, /finished/);
+  assert.equal(runSync(d,['quiet'],strong,root).code,0);
   assert.equal(job(running).status, 'stale');
   assert.equal(parseEvents(join(d,'history.jsonl')).length, 6);
 });
@@ -913,7 +945,7 @@ await test('propagates non-zero exit codes, supports --sh, and records history',
 
 // Use disposable integration branches with real commits. These tests never
 // depend on the maintainer's identity, signing settings, checkout or queue.
-function integration(dir, { legacy = true } = {}) {
+function integration(dir, { legacy = true, batchLint = false } = {}) {
   const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString().trim();
   const commit = message => {
     git('-c', 'user.name=Builder', '-c', 'user.email=builder@example.org', 'commit',
@@ -927,7 +959,7 @@ function integration(dir, { legacy = true } = {}) {
   const invoke = (...args) => JSON.parse(execFileSync(process.execPath, [batch, ...args], {
     cwd: dir, stdio: 'pipe', encoding: 'utf8', env,
   }));
-  const { run, startSha, reportsDir } = invoke('start');
+  const { run, startSha, reportsDir } = invoke('start', ...(batchLint ? ['--batch-lint'] : []));
   // Existing batch and legacy review cases exercise records from before
   // committed receipts. New runs exercise the real ready gate below.
   if (legacy) {
@@ -1014,6 +1046,39 @@ await test('new runs check actual reviews and committed receipts before merge, a
   rmSync(join(d,'scratch'));
   assert.deepEqual(pass().lastVerified,['42']);
   assert.throws(()=>call('ready','43',sha,'--checks','none','--reviews',findings),/missing or empty/);
+});
+
+await test('batch lint requires its own heavy result on the pinned commit including repairs', d => {
+  const {call,commit,run,git} = integration(d,{legacy:false,batchLint:true});
+  const queue = join(d,'.git','test-queue');
+  const lint = (ticket,code=0,lane='heavy') => {
+    const result = runSync(queue,['submit',lane,'--committed','--run',run,'--ticket',ticket,
+      '--kind','lint-deep','--',process.execPath,'-e','process.exit('+code+')'],strong,d);
+    assert.equal(result.code,0,result.stderr);
+    assert.equal(runSync(queue,['wait',result.stdout.trim()],strong,d).code,code);
+  };
+  assert.equal(call('status').batchLint,true);
+  const report = 'docs/review/design-review-findings.md';
+  mkdirSync(join(d,'docs/review'),{recursive:true});
+  writeFileSync(join(d,report),'No findings');
+  git('add',report);
+  const sha = commit('review');
+  call('ready','55',sha,'--checks','none','--reviews',report);
+  call('add','55','--shared');
+  const pass = tip => call('pass',tip,'--checks','lint-deep');
+  assert.throws(()=>call('pass',sha,'--checks','guards'),/lint-deep/);
+  lint('55');
+  assert.throws(()=>pass(sha),/lint-deep/);
+  lint('batch',0,'light');
+  assert.throws(()=>pass(sha),/heavy/);
+  lint('batch',1);
+  assert.throws(()=>pass(sha),/lint-deep/);
+  call('fail','55');
+  const fixed = commit('repair');
+  call('check');
+  assert.throws(()=>pass(fixed),/lint-deep/);
+  lint('batch');
+  assert.deepEqual(pass(fixed).lastVerified,['55']);
 });
 
 await test('batch-only ticket accepts a fast-forward but cannot substitute an untested tip', d => {

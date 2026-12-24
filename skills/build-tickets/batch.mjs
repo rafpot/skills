@@ -10,7 +10,7 @@ import { markVerified, revision } from './queue-jobs.mjs';
 import { ticketEvidence, batchEvidence } from './review-evidence.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-const usage = `node batch.mjs start
+const usage = `node batch.mjs start [--batch-lint]
 node batch.mjs <run> ready <ticket> <final-sha> --checks <kinds|none> --reviews <findings-path>...
 node batch.mjs <run> add <ticket> [--shared]
 node batch.mjs <run> check [reason] | fail <ticket|--baseline|--integration> | status
@@ -19,7 +19,7 @@ Legacy holds: repair <held-ticket>... | adjudicate <held-ticket> <checked-sha> <
 
 // Use the queue's existing liveness checks. An abandoned runner must not
 // look live forever, and a surviving child must not be launched twice.
-function checkJobs(run, ticket, sha, checks, pending = []) {
+function checkJobs(run, ticket, sha, checks, pending = [], batchLint = false) {
   if (!checks || (ticket === 'batch' && checks === 'none')) throw new Error(usage);
   const queue = fileURLToPath(new URL('./queue.mjs', import.meta.url));
   const jobs = JSON.parse(execFileSync(process.execPath, [queue, 'jobs', '--run', run],
@@ -29,6 +29,8 @@ function checkJobs(run, ticket, sha, checks, pending = []) {
   if (open) throw new Error('outstanding check ' + open.kind + ' ' + open.id);
 
   const required = new Set(checks === 'none' ? [] : checks.split(','));
+  if (batchLint && !required.has('lint-deep'))
+    throw new Error('include lint-deep in --checks for this batch');
   const rows = jobs.filter(j => j.ticket === ticket && j.head === sha);
   // A receipt covers its whole group, even after a partial submission.
   for (const job of rows.filter(j => j.committed))
@@ -37,6 +39,8 @@ function checkJobs(run, ticket, sha, checks, pending = []) {
   const fingerprint = ticket === 'batch' ? revision().fingerprint : null;
   return [...required].map(kind => {
     const job = rows.findLast(j => j.kind === kind);
+    if (batchLint && kind === 'lint-deep' && job && job.requested !== 'heavy')
+      throw new Error('submit lint-deep as heavy on the pinned batch');
     if (!job?.committed || job.status !== 'passed' || job.exitCode !== 0 ||
         (fingerprint && job.fingerprint !== fingerprint))
       throw new Error('need a passing committed check for ' + kind + ' at ' + sha);
@@ -58,7 +62,7 @@ function checkTicket(run, ticket, plan, previous) {
 
 function main([id, action, ...args]) {
   if (!id || id === '--help') return console.log(usage);
-  const start = id === 'start' && !action;
+  const start = id === 'start' && !args.length && (!action || action === '--batch-lint');
   const run = start ? randomBytes(12).toString('hex') : id;
   if (!/^[0-9a-f]{24}$/.test(run)) throw new Error(usage);
   const dir = join(git('rev-parse', '--absolute-git-dir'), 'rafpot-build-tickets');
@@ -66,7 +70,8 @@ function main([id, action, ...args]) {
   const branch = git('branch', '--show-current');
   const head = git('rev-parse', 'HEAD');
   const state = start
-    ? { run, branch, startSha: head, base: head, verified: [], pending: [], repairs: [], checkSha: null, ready: {} }
+    ? { run, branch, startSha: head, base: head, verified: [], pending: [], repairs: [], checkSha: null,
+        ready: {}, batchLint: action === '--batch-lint' }
     : JSON.parse(readFileSync(path, 'utf8'));
   if (!branch || branch !== state.branch) throw new Error('use the integration branch ' + state.branch);
   // Runs opened by 1.9 have only the last technical baseline.
@@ -178,7 +183,7 @@ function main([id, action, ...args]) {
       trigger: state.trigger ?? 'legacy' };
     if (state.ready) {
       if (args[1] !== '--checks') throw new Error(usage);
-      batch.jobs = checkJobs(run, 'batch', head, args[2], pending);
+      batch.jobs = checkJobs(run, 'batch', head, args[2], pending, state.batchLint);
     }
     // An old hold can only clear through its own explicit repair or adjudication.
     const review = args.length === 2 ? batchEvidence(args[1], state, head) : undefined;
@@ -209,7 +214,8 @@ function main([id, action, ...args]) {
   const tickets = verified.flatMap(b => b.tickets).filter(t => !t.structuralRepair && released(t));
   console.log(JSON.stringify({
     run, branch, startSha: state.startSha, historyPartial: !!state.historyPartial, reportsDir,
-    base: state.base, pending: state.pending, ready: state.ready, checkSha: state.checkSha, held: state.held,
+    base: state.base, pending: state.pending, ready: state.ready, batchLint: state.batchLint,
+    checkSha: state.checkSha, held: state.held,
     next: state.checkSha ? 'verify' : state.escalated ? 'escalate' : state.repairs.length ? 'repair' : 'collect',
     trigger: state.trigger ?? null, failedSha: state.failedSha ?? null,
     repairs: state.repairs, adjudications: state.adjudications ?? [],

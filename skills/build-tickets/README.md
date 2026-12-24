@@ -10,13 +10,14 @@ The orchestrator runs `batch.mjs` from the integration checkout. It writes a sma
 
 | Command | Effect |
 | --- | --- |
-| `node batch.mjs start` | Start once in the integration checkout. Save the run ID and original `startSha`. |
+| `node batch.mjs start --batch-lint` | Start once in the integration checkout and require deep lint on each batch. Use plain `start` for runs without shared lint. Save the run ID and original `startSha`. |
 | `node batch.mjs <run> ready <ticket> <final-sha> --checks <kinds> --reviews <path> …` | Before merging, verify the ticket’s final results and committed outside findings. Use comma-separated check kinds, or `none` if all remaining checks belong to integration. |
 | `node batch.mjs <run> add <ticket> [--shared]` | Immediately after a fast-forward or two-parent merge of the exact ready tip, recheck the evidence and record HEAD. Five pending tickets pin the batch. Use `--shared` only when a sensitive dependency must clear before a ready consumer can start. |
 | `node batch.mjs <run> check [reason]` | Pin a partial batch or the corrected commit after a fix. Give a short reason such as `idle`, `sensitive` or `end`. |
 | `node batch.mjs <run> fail <ticket>` | Attribute a diagnosed failure requiring a fix to any ticket in this run, including a verified ticket. For a confirmed pre-existing blocker or cross-ticket fault use `--baseline` or `--integration` in place of the ID. |
 | `node batch.mjs <run> pass <checked-sha> --checks <kinds>` | Confirm all listed batch checks passed on this clean pinned revision. Only `lastVerified` is eligible for closure. Repaired earlier tickets are never counted twice. |
 | `node batch.mjs <run> status` | Read baselines, trigger, pending work, next action, holds, repair and verification state without writing. |
+| `node queue.mjs quiet` | Check this checkout before review writes, branch switches or reuse. Busy checkouts return exit 1 and list job IDs across tickets and runs. |
 | `node queue.mjs stats --run <run>` | Show waits, failures during overlap, slow light checks and extra light admissions. |
 
 The helper records boundaries. The orchestrator checks review evidence, runs tests, manages Git and updates the tracker. Use `status.next` before merging. **collect** allows another merge. **verify** means run checks at `checkSha`. **repair** means give the original builder the reproducer and `failedSha`. **escalate** signals three unsuccessful technical repairs and calls for investigation before a further fix. After a committed fix run `check` and verify again. A failure during final verification can use `fail` at the verified tip with no open batch. Its repair verification adds no tickets.
@@ -28,11 +29,26 @@ job=$(node "$queue" submit quick --run "$run" --ticket 42 --kind syntax-focused 
 node "$queue" wait "$job"
 ```
 
-- Give different workloads distinct, stable names. For example, use `lint-focused` for a few files and `lint-feature` for a feature so each has its own timing history. Reuse each name for equivalent checks across tickets. For integration checks use `--ticket batch` and a distinct kind such as `server-suite`. Use `--sh` for shell syntax. Never put secrets in job metadata or output.
+- Give different workloads distinct, stable names. For example, use `lint-fast-focused` for a few files and `lint-fast-feature` for a feature so each has its own timing history. Reuse each name for equivalent checks across tickets and integration. For integration use `--ticket batch`. Use `--sh` for shell syntax. Never put secrets in job metadata or output.
 - Submitting a check for the current commit marks waiting jobs from a different commit in the same run, ticket and checkout as `stale`. A late submission for an old commit becomes stale itself. Running jobs finish normally. Two jobs with the same name on the current commit both stay in the queue. A new submission does not prove that it covers every retired check. Reconcile outstanding checks against the plan.
 - Each check runs in its own detached process. On macOS a short-lived launcher in the user's login session starts the runner and is removed after handoff. No persistent service is installed. The request travels over a private local connection. If the session is unavailable before handoff, the queue warns and starts a detached runner directly. If acknowledgement is uncertain, inspect existing jobs before doing anything else. A disconnected client can find the ID with `node "$queue" jobs --run "$run"` and repeat `wait` without restarting the command. Output is returned on completion with the command's exit code. Keep the builder in its turn while it waits. A background process finishing does not guarantee a new turn. The original builder investigates failures. Verify that existing work has stopped before replacing a missing result. `cancel <id>` only removes explicitly stopped waiting work.
 - The queue compares the commit, index, tracked edits and untracked files at submission, start and finish. Collect from the original worktree. A pass is checked again then. Keep fixtures, outputs and dependency state isolated. Git-ignored inputs and external services are outside this comparison. Exit 125 with a queue status of stale, interrupted or cancelled means the check is incomplete.
 - Local receipts and output live in the private `jobs` directory under the queue cache. They become eligible for cleanup 24 hours after verification. Open and held tickets retain their results. Old synchronous `light` and `heavy` calls remain supported, without reconnectable output.
+
+### One check plan
+
+Keep one table in the run brief. Use the same rows for dispatch, examples and integration. Record the exact project commands and distinguish workloads by scope. Here is a sample for a project that requires a ticket type check and permits shared lint.
+
+| Owner and stage | Command | Lane | Kind | Isolation |
+| --- | --- | --- | --- | --- |
+| Builder, prerequisite | `npm run format:check` | light, `--first` | `format` | `--isolated`, private files, read only |
+| Builder, ticket | `npm run typecheck` | heavy | `types-app` | Unverified cache, run alone |
+| Builder, ticket | `node --test test/view.test.mjs` | light | `unit-focused` | `--isolated`, private fixtures |
+| Orchestrator, batch | `npm run lint` | heavy | `lint-deep` | Unverified memory use, run alone |
+
+Use `--isolated` on every proven row, including light checks that might move to heavy. Keep quick lint and deep lint under distinct names. Use the same name for equivalent checks on retries and new tickets. Avoid ticket, round and merge prefixes.
+
+Separate modes that use different resources. A single mocked local screenshot with private outputs can qualify for light after a bounded test in two separate checkouts verifies port fallback, worker count, peak resource use and output isolation. Keep it separate from same-checkout tasks that regenerate its inputs. Shared development servers, publishing and private local previews need distinct rows. Keep shared or uncertain work exclusive. A short runtime alone cannot establish isolation.
 
 ### Final checks
 
@@ -41,25 +57,28 @@ Commit the fixes and review files. From the builder checkout, submit independent
 ```sh
 node "$queue" final --run "$run" --ticket 42 <<'CHECKS'
 [
-  ["heavy", "--kind", "types", "--", "npm", "run", "typecheck"],
-  ["light", "--kind", "unit-focused", "--", "node", "--test", "test/view.test.mjs"]
+  ["light", "--first", "--isolated", "--kind", "format", "--", "npm", "run", "format:check"],
+  ["heavy", "--kind", "types-app", "--", "npm", "run", "typecheck"],
+  ["light", "--isolated", "--kind", "unit-focused", "--", "node", "--test", "test/view.test.mjs"]
 ]
 CHECKS
 ```
 
-The queue validates the group, prints an ID per check, then waits for every result. Any failure makes the command fail. Each check still gets its own turn under the machine limits. Only group checks that can share this checkout safely. Run dependent stages separately after their inputs pass. Use another `final` group or `submit <lane> --committed` followed by `wait`. If interrupted, inspect `jobs --run <run>` and use `wait <id> <id> …` there. Check for missing submissions before replacing anything.
+The queue validates the group and runs every `quick` and `--first` row first, even when listed last. Put formatting and fast lint here. If any fails, the remaining rows never start. Each receipt lists the full group, so a partial run cannot pass. After the prerequisites pass, the queue submits all remaining independent checks on the same revision. It prints each ID, collects every submitted result and propagates failure. Each command keeps its own machine reservation.
+
+Separate commands that could interfere in the same checkout. For further stages use another `final` group or `submit <lane> --committed` followed by `wait`. After interruption, inspect `jobs --run <run>`, collect with `wait <id> …` in the original checkout and reconcile rows still missing. The submitting process must stay alive to launch later stages. `quiet` is an availability check only. It neither locks files nor collects finished results.
 
 In the integration checkout, use the same ticket ID, the builder's full final commit ID and the actual report paths relative to the repo root.
 
 ```sh
-node "$batch" "$run" ready 42 "$tip" --checks types,unit-focused --reviews "$firstReport" "$secondReport"
+node "$batch" "$run" ready 42 "$tip" --checks format,types-app,unit-focused --reviews "$firstReport" "$secondReport"
 # After a successful ready check, merge that tip and resolve any conflicts.
 node "$batch" "$run" add 42
 ```
 
 The helper checks for new, nonempty `docs/review/*-review-findings.md` files, unfinished jobs and passing committed results for the specified kinds on that exact revision. Use a distinct kind for each command and scope. A failed latest attempt blocks acceptance. Compare the list with the assignments yourself, including reviewer coverage, earlier checks, quota exceptions and decisions. A review may cover an earlier revision because its own report and corrections advance the tip.
 
-For pinned verification use `final --run "$run" --ticket batch` at `checkSha`. Include every batch kind in `pass`, for example `node "$batch" "$run" pass "$checkSha" --checks types,guards,server-suite`. Leave unrelated untracked integration files untouched. Builder checkouts must be clean, including untracked files. Development checks can still run against uncommitted edits.
+For pinned verification use `final --run "$run" --ticket batch` at `checkSha`. Include every batch kind in `pass`, for example `node "$batch" "$run" pass "$checkSha" --checks lint-deep,guards,server-suite`. Leave unrelated untracked integration files untouched. Builder checkouts must be clean, including untracked files. Development checks can still run against uncommitted edits.
 
 ### Two-stage lint
 
@@ -75,7 +94,9 @@ Run from the package directory through the queue as above. Set `$lint` to the ab
 
 Plan and edit use separate check names. A small check can use the quick lane. Use light for larger focused checks. Keep normal lint for other tools, legacy configs, custom config selection or incompatible plugins. A quick pass can catch unused imports while missing an unhandled promise. Only the normal command counts for verification.
 
-Where sharing is allowed, run deep lint on the combined changes since the previous verified base, including conflict resolutions and repairs. Keep project-wide commands project-wide. Respect earlier or per-ticket requirements. Final integration still requires full lint.
+When sharing is allowed, choose `start --batch-lint`. Omit deep lint from routine ticket and merge checks. At each pinned batch, submit the normal command as `heavy --kind lint-deep` under `--ticket batch`. Cover the changes since the previous verified base, including conflict resolutions and repairs. Keep project-wide commands project-wide. For scoped commands use the current paths of changed and new files. Respect earlier or per-ticket requirements. Final integration still requires full lint.
+
+With `batchLint: true`, `pass` requires `lint-deep` in its list and a matching, successful heavy result for the pinned commit. After a correction, pin and verify the new commit. A run started without the flag retains its existing rules. For prior runs, check lint coverage manually.
 
 ### Continuing an older run
 

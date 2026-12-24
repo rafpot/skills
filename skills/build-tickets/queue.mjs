@@ -6,6 +6,7 @@
 //   node queue.mjs submit quick|light|heavy --run <run> --ticket <id> --kind <name> -- <cmd> [args...]
 //   node queue.mjs final --run <run> --ticket <id>  # JSON array of submit arguments on stdin
 //   node queue.mjs jobs --run <run> | wait <id>... | cancel <id>
+//   node queue.mjs quiet   # fail if this checkout still has waiting or running work
 //   node queue.mjs light [--label <name>] -- <cmd> [args...]
 //   node queue.mjs heavy [--isolated] [--priority] [--label <name>] -- <cmd> [args...]
 //   node queue.mjs light [--label <name>] --sh "<shell command>"
@@ -441,13 +442,14 @@ function runId(value) {
   return value;
 }
 
-function parseArgs(argv) {
+function parseArgs(argv, inFinal = false) {
   let [cmd, ...rest] = argv;
   if (!cmd || cmd === '-h' || cmd === '--help') return { mode: 'help' };
   if (cmd === 'runner' && process.send) return { mode: 'runner' };
   if (cmd === 'jobs' && rest[0] === '--run') return { mode: 'jobs', run: runId(rest[1]) };
   if (cmd === 'wait' && rest.length) return { mode: cmd, ids: rest };
   if (cmd === 'cancel') return { mode: cmd, id: rest[0] };
+  if (cmd === 'quiet' && !rest.length) return { mode: cmd };
   if (cmd === 'final') {
     if (rest.length !== 4 || rest[0] !== '--run' || rest[2] !== '--ticket')
       throw new Error('usage: final --run <run> --ticket <id> with JSON on stdin');
@@ -466,7 +468,7 @@ function parseArgs(argv) {
     throw new Error(`expected light, heavy, status or stats (got "${cmd}")`);
   }
   let run, kind, ticket, owner;
-  let label = '', priority = false, isolated = false, committed = false;
+  let label = '', priority = false, isolated = false, committed = false, first = quick;
   let shellCmd = null;
   let cmdArgs = [];
   for (let i = 0; i < rest.length; i++) {
@@ -474,6 +476,9 @@ function parseArgs(argv) {
     if (a === '--') {
       cmdArgs = rest.slice(i + 1);
       break;
+    } else if (a === '--first') {
+      if (!inFinal) throw new Error('--first requires a final group');
+      first = true;
     } else if (a === '--isolated') {
       isolated = true;
     } else if (a === '--committed') {
@@ -508,7 +513,7 @@ function parseArgs(argv) {
   if (committed && kind === 'none') throw new Error('none is reserved for deferred checks');
   if (quick && !kind) throw new Error('quick requires --kind');
   return {
-    mode, kind, ticket, owner, quick, committed,
+    mode, kind, ticket, owner, quick, committed, first,
     lane: cmd,
     run,
     label: label || cmd + ' check',
@@ -530,7 +535,7 @@ async function submitFinal({ run, ticket }) {
         !['quick', 'light', 'heavy'].includes(row[0]))
       throw new Error('each check needs a lane and submit arguments');
     const [lane, ...args] = row;
-    const job = parseArgs(['submit', lane, '--run', run, '--ticket', ticket, ...args]);
+    const job = parseArgs(['submit', lane, '--run', run, '--ticket', ticket, ...args], true);
     if (job.run !== run || job.ticket !== ticket || (job.priority && ticket !== 'batch'))
       throw new Error('keep the assigned run and ticket, and reserve priority for batch checks');
     return job;
@@ -539,6 +544,19 @@ async function submitFinal({ run, ticket }) {
   if (new Set(kinds).size !== kinds.length || kinds.includes('none'))
     throw new Error('use distinct check kinds, reserving none for deferred work');
   const origin = { ...revision(true, ticket === 'batch'), finalKinds: kinds };
+  // Keep one fingerprint and the full list on every receipt. An interrupted
+  // prerequisite stage must never look like a complete final group.
+  for (const first of [true, false]) {
+    const group = checks.filter(job => job.first === first);
+    if (!group.length) continue;
+    const ids = await submitGroup(group, origin, run);
+    const failure = await waitFor(ids);
+    if (failure) return failure;
+  }
+  return 0;
+}
+
+async function submitGroup(checks, origin, run) {
   const ids = [];
   try {
     for (const job of checks) {
@@ -568,7 +586,18 @@ async function waitFor(ids) {
       failure ||= 1;
     }
   }
-  process.exitCode = failure;
+  return failure;
+}
+
+// A checkout may be shared by several tickets or runs. This is a snapshot,
+// not a lock. The normal revision checks still protect against later edits.
+function requireQuiet() {
+  const { workspace } = identity();
+  if (!workspace) throw new Error('run quiet from a Git checkout');
+  const { active, waiting } = withLock(readState);
+  const busy = [...active, ...waiting].filter(j => j.workspace === workspace);
+  if (busy.length) throw new Error('checkout busy. Collect checks before changing it:\n' +
+    busy.map(j => [j.status, j.ticket, j.kind, j.id].filter(Boolean).join(' ')).join('\n'));
 }
 
 function spawnCommand(parsed) {
@@ -793,7 +822,9 @@ try {
     await runJob(data);
   } else if (parsed.mode === 'final') {
     pruneJobs();
-    await waitFor(await submitFinal(parsed));
+    process.exitCode = await submitFinal(parsed);
+  } else if (parsed.mode === 'quiet') {
+    requireQuiet();
   } else if (parsed.mode === 'submit') {
     pruneJobs();
     console.log(await submit(parsed));
@@ -804,7 +835,7 @@ try {
     const current = new Map([...live.active, ...live.waiting].map(job => [job.id, job]));
     console.log(JSON.stringify(listJobs(parsed.run).map(row => current.get(row.id) ?? row), null, 2));
   } else if (parsed.mode === 'wait') {
-    await waitFor(parsed.ids);
+    process.exitCode = await waitFor(parsed.ids);
   } else if (parsed.mode === 'cancel') {
     cancel(parsed.id);
   } else if (parsed.mode === 'help') {
@@ -813,6 +844,8 @@ try {
       '  node queue.mjs submit quick|light|heavy --run <run> --ticket <id|batch> --kind <check> [--owner <name>] [flags] -- <cmd> [args...]\n' +
       '  node queue.mjs final --run <run> --ticket <id>   # JSON array of submit argument arrays on stdin\n' +
       '  node queue.mjs jobs --run <run> | wait <id>... | cancel <id>\n' +
+      '  node queue.mjs quiet   # exit 1 if this checkout has queued or running checks\n' +
+      '  final runs quick and --first checks before submitting the rest.\n' +
       '  node queue.mjs light|heavy [--isolated] [--priority] [--run <id>] [--label <name>] -- <cmd> [args...]\n' +
       '  node queue.mjs light|heavy [--isolated] [--priority] [--run <id>] [--label <name>] --sh "<shell command>"\n' +
       '  submit --committed checks for pending edits. final always checks before submitting.\n' +

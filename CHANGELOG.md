@@ -4,6 +4,9 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- Build tickets now shares one check plan across builders and the orchestrator. Where the project allows, deep lint runs once per merged batch and the batch helper requires a passing result on the exact commit.
+- Final checks run quick prerequisites first, so a failed formatting or lint check can stop a costly run before it starts. The new queue `quiet` command flags pending checks before a checkout is changed or reused. Existing runs keep their verification settings.
+
 ## 1.21.0 (2026-12-24)
 
 - Audio briefings now limit lookahead to splits inside a paragraph, remove detached sounds, measure pauses and balance the complete track. Every join and chapter time is checked in the encoded MP3. Uncertain edits stop for review, and `--cache-only` rechecks saved audio without spending credits.

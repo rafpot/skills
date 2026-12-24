@@ -69,9 +69,16 @@ Recipe defaults (override only when the user asks):
 - Voice: saved `defaultVoiceId` in `~/.config/audio-briefing/config.json` (`--voice-id` or `voiceId` in JSON for one-run overrides)
 - Endpoint & model: `/v1/text-to-speech/{voice_id}/with-timestamps`, `eleven_multilingual_v2`, `mp3_44100_128`
 - Voice settings: `stability: 0.47`, `similarity_boost: 0.78`, `style: 0`, `use_speaker_boost: true`, `speed: 1.0`
-- Continuity: rolling `previous_request_ids` (up to 3 fresh IDs within 90 minutes, falling back to `previous_text` if stale or absent) + `next_text` across chunks, with per-chunk caching so a retry resumes without re-billing completed chunks
-- Post-processing: FFmpeg loudness balancing (`-16 LUFS`), natural pauses between paragraphs and chapters, single MP3 with embedded ID3v2 chapters in `~/Downloads`
-- Verification: per-chunk audio, loudness, alignment timestamp, and median speech-rate checks, final MP3 decode integrity, duration match, and embedded chapters (`ffprobe`), plus optional `whisper-cli` verification if a local model is configured
+- Continuity uses up to three fresh `previous_request_ids` within 90 minutes, falling back to `previous_text`. Only a split inside one paragraph sends `next_text`. This reduces the chance of hearing the next phrase twice.
+- The generator protects the timed words and checks both sides of every join in 10 ms frames. It removes detached sounds beyond a quiet break, keeps connected soft breaths and fades only quiet margins. The pauses include quiet time already recorded on both sides. The targets are 220 ms within a paragraph, 450 ms between paragraphs and 900 ms between chapters.
+- Each recording gets a constant gain. The generator blends quiet samples from the two sides across the pause, masters the whole track to `-16 LUFS` and builds chapters from the edited sample positions.
+- The final MP3 is decoded and checked at **every join** for unexpected sound, abrupt silence, repeated audio, changed speech, level jumps and pause length. The generator also verifies loudness, duration and embedded chapter times and titles. It reports speech-rate warnings and can check the transcript with a configured local Whisper model. These checks cannot judge every pronunciation or change in delivery.
+
+### When a join needs review
+
+If the generator reports an uncertain cut, stop. Give the user the reported location and what went wrong. Inspect the named source chunk or the indicated time in the **unverified** `assembled.mp3` in the preserved work folder. Never deliver that file as the finished briefing. A cut through a word may need a replacement recording. Get approval before spending credits on another take.
+
+For a local recheck, repeat the original command with `--cache-only --work-dir "<preserved folder>" --keep-work-dir --json`. This never looks up the key or requests new audio. It can rebuild with changed pause lengths. Missing or incompatible recordings, including old caches without word timings, stop the run. A normal resume without `--cache-only` can spend credits on any missing or changed chunks.
 
 Clean up `/tmp/audio-briefing-<slug>/briefing.json` once the final MP3 is verified so sensitive script text isn't left behind in `/tmp`.
 
@@ -85,5 +92,5 @@ If `--dry-run` or synthesis reports unconfigured or broken credentials or a miss
   - A playable link / absolute path to the MP3 in `~/Downloads`
   - Total duration (`mm:ss`) and the chapter list with timestamps
   - **Actual credits used**, summed strictly from ElevenLabs `character-cost` HTTP response headers (never estimate or assume flat per-character pricing; call out if any chunk omitted the header)
-  - Verification status (chunks, decode integrity, chapter count, and any warnings)
-- **On mid-run failure:** report the error, how many chunks completed, the exact credits already spent, and the preserved `--work-dir` path so re-running resumes without re-billing completed chunks.
+  - How many joins were checked (one fewer than the number of chunks), where detached audio was removed, and any warnings. The `--json` report lists every join under `verification.seams`, with its time in seconds, target and measured pause in milliseconds, and trims on each side.
+- **On failure** report the error, chunks received, credits charged this run, any missing cost headers and the preserved `--work-dir` path. Keep the source chunks for review.

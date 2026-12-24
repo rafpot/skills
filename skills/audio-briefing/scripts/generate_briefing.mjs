@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { AUDIT_WING, RATE, auditSeam, inspectChunk, levelChunk, makeJoin, samples, wordBounds } from './seams.mjs';
 
 export const DEFAULT_MODEL_ID = 'eleven_multilingual_v2';
 export const DEFAULT_OUTPUT_FORMAT = 'mp3_44100_128';
@@ -104,10 +105,6 @@ export function escapeFfmetadataValue(value) {
     .replace(/\r?\n/g, '\\\n');
 }
 
-export function escapeConcatPath(filePath) {
-  return String(filePath).replace(/'/g, "'\\''");
-}
-
 export function isLoopbackUrl(urlString) {
   let parsed;
   try {
@@ -156,14 +153,11 @@ export function splitParagraphText(text, maxChars = DEFAULT_MAX_CHUNK_CHARS) {
     const words = segment.trim().split(/\s+/);
     let buf = '';
     for (const word of words) {
+      if (word.length > limit) {
+        throw new Error(`A word exceeds the ${limit}-character chunk limit. Rewrite it before synthesis.`);
+      }
       if (!buf) {
-        if (word.length > limit) {
-          for (let i = 0; i < word.length; i += limit) {
-            parts.push(word.slice(i, i + limit));
-          }
-        } else {
-          buf = word;
-        }
+        buf = word;
       } else if (buf.length + 1 + word.length <= limit) {
         buf = `${buf} ${word}`;
       } else {
@@ -200,9 +194,7 @@ export function splitParagraphText(text, maxChars = DEFAULT_MAX_CHUNK_CHARS) {
     parts.push(current);
   }
 
-  const rejoinedNoSpaces = parts.join('').replace(/\s+/g, '');
-  const cleanedNoSpaces = cleaned.replace(/\s+/g, '');
-  if (rejoinedNoSpaces !== cleanedNoSpaces) {
+  if (parts.join(' ') !== cleaned) {
     throw new Error('Internal error: splitParagraphText altered paragraph content.');
   }
 
@@ -359,38 +351,6 @@ export function selectContinuityContext(priorRecords, previousChunkText, nowMs =
     previousRequestIds: [],
     previousText: previousChunkText ? previousChunkText.slice(-1000) : null,
   };
-}
-
-export function computeChapterBoundaries(sections, chunkDurationsSec, chunks) {
-  const sectionStartsMs = new Map();
-  let cursorMs = 0;
-
-  for (let i = 0; i < chunks.length; i += 1) {
-    const chunk = chunks[i];
-    if (i > 0 && chunk.pauseBeforeMs > 0) {
-      cursorMs += chunk.pauseBeforeMs;
-    }
-    if (!sectionStartsMs.has(chunk.sectionIndex)) {
-      sectionStartsMs.set(chunk.sectionIndex, i === 0 ? 0 : Math.round(cursorMs));
-    }
-    cursorMs += Math.max(0, Number(chunkDurationsSec[i]) || 0) * 1000;
-  }
-
-  const totalDurationMs = Math.max(1, Math.round(cursorMs));
-  const chapters = [];
-  for (let sIdx = 0; sIdx < sections.length; sIdx += 1) {
-    const startMs = sectionStartsMs.get(sIdx) ?? 0;
-    const nextStartMs = sIdx + 1 < sections.length ? (sectionStartsMs.get(sIdx + 1) ?? totalDurationMs) : totalDurationMs;
-    const endMs = Math.max(startMs + 1, nextStartMs);
-    chapters.push({
-      index: sIdx,
-      title: sections[sIdx].title,
-      startMs,
-      endMs,
-    });
-  }
-
-  return { chapters, totalDurationMs };
 }
 
 export function buildFfmetadata({ title, date, artist = 'Audio Briefing', comment = '', chapters }) {
@@ -795,7 +755,8 @@ async function synthesizeChunk({
           audioBuffer,
           requestId,
           characterCost,
-          alignment: data.normalized_alignment ?? data.alignment ?? null,
+          // The original character sequence can be checked against the actual request.
+          alignment: data.alignment ?? data.normalized_alignment ?? null,
         };
       }
 
@@ -837,90 +798,100 @@ async function synthesizeChunk({
   throw lastError ?? new Error('Synthesis failed after retries.');
 }
 
-function normalizeChunkAudio(inputMp3Path, outputWavPath, targetLufs = DEFAULT_TARGET_LUFS) {
-  const pass1 = execSpawn('ffmpeg', [
-    '-hide_banner',
-    '-i',
-    inputMp3Path,
-    '-af',
-    `loudnorm=I=${targetLufs}:TP=-1.5:LRA=11:print_format=json`,
-    '-f',
-    'null',
-    '-',
-  ]);
-  if (pass1.status !== 0) {
-    throw new Error(`FFmpeg loudness analysis failed on ${inputMp3Path}: ${pass1.stderr.trim()}`);
+const PCM_FORMAT = ['-f', 'f32le', '-ar', String(RATE), '-ac', '1'];
+
+function decodeChunk(file) {
+  const result = spawnSync('ffmpeg', [
+    '-v', 'error', '-xerror', '-i', file, ...PCM_FORMAT, 'pipe:1',
+  ], { maxBuffer: 128 * 1024 * 1024 });
+  if (result.status !== 0 || result.stderr.length || !result.stdout.length) {
+    throw new Error(`cannot decode ${path.basename(file)}: ${result.error?.message ?? result.stderr}`);
   }
-
-  const stats = parseLoudnormJson(pass1.stderr);
-  const warnings = [];
-  let filter;
-
-  if (stats && stats.isFiniteMeasurement) {
-    if (stats.inputI < -55) {
-      warnings.push(`Chunk audio is near-silent (${stats.inputI.toFixed(1)} LUFS).`);
-    }
-    filter = `loudnorm=I=${targetLufs}:TP=-1.5:LRA=11:measured_I=${stats.inputI}:measured_TP=${stats.inputTp}:measured_LRA=${stats.inputLra}:measured_thresh=${stats.inputThresh}:offset=${stats.targetOffset}:linear=true:print_format=json`;
-  } else {
-    warnings.push('Chunk loudness measurement was non-finite (possible silence or ultra-short clip); used single-pass normalization.');
-    filter = `loudnorm=I=${targetLufs}:TP=-1.5:LRA=11:print_format=json`;
-  }
-
-  const pass2 = execSpawn('ffmpeg', [
-    '-y',
-    '-hide_banner',
-    '-i',
-    inputMp3Path,
-    '-af',
-    filter,
-    '-ar',
-    '44100',
-    '-ac',
-    '1',
-    '-c:a',
-    'pcm_s16le',
-    outputWavPath,
-  ]);
-  if (pass2.status !== 0) {
-    throw new Error(`FFmpeg loudness normalization failed on ${inputMp3Path}: ${pass2.stderr.trim()}`);
-  }
-
-  const pass2Stats = parseLoudnormJson(pass2.stderr);
-  const probe = ffprobeJson(outputWavPath);
-  const durationSec = Number.parseFloat(probe?.format?.duration ?? '0');
-  if (!Number.isFinite(durationSec) || durationSec <= 0) {
-    throw new Error(`Normalized WAV has invalid duration for ${inputMp3Path}.`);
-  }
-
-  return {
-    durationSec,
-    measuredLufs: stats?.isFiniteMeasurement ? stats.inputI : null,
-    outputLufs: pass2Stats?.outputI ?? null,
-    normalizationType: pass2Stats?.normalizationType ?? null,
-    warnings,
-  };
+  const bytes = result.stdout;
+  return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
 }
 
-function generateSilenceWav(outputWavPath, durationMs) {
-  const sec = (durationMs / 1000).toFixed(3);
-  const res = execSpawn('ffmpeg', [
-    '-y',
-    '-hide_banner',
-    '-v',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    'anullsrc=r=44100:cl=mono',
-    '-t',
-    sec,
-    '-c:a',
-    'pcm_s16le',
-    outputWavPath,
-  ]);
-  if (res.status !== 0) {
-    throw new Error(`FFmpeg silence generation failed: ${res.stderr.trim()}`);
+function loudness(input, target) {
+  const isFile = typeof input === 'string';
+  const result = spawnSync('ffmpeg', [
+    '-hide_banner', ...PCM_FORMAT, '-i', isFile ? input : 'pipe:0',
+    '-af', `loudnorm=I=${target}:TP=-2:LRA=11:print_format=json`, '-f', 'null', '-',
+  ], { input: isFile ? undefined : input, encoding: 'utf8' });
+  const measurement = parseLoudnormJson(result.stderr);
+  if (result.status !== 0 || !measurement?.isFiniteMeasurement || measurement.inputI < -60) {
+    throw new Error('Audio is too short, silent or invalid for reliable loudness measurement.');
   }
+  return measurement;
+}
+
+function masterTrack(trackPath, metadataPath, outputPath, target) {
+  const stats = loudness(trackPath, target);
+  const filter = [
+    `loudnorm=I=${target}:TP=-2:LRA=11:measured_I=${stats.inputI}:measured_TP=${stats.inputTp}` +
+      `:measured_LRA=${stats.inputLra}:measured_thresh=${stats.inputThresh}:offset=${stats.targetOffset}:linear=true:print_format=json`,
+    'aresample=44100:osf=s16:dither_method=triangular',
+  ].join(',');
+  const result = execSpawn('ffmpeg', [
+    '-y', '-hide_banner', ...PCM_FORMAT, '-i', trackPath, '-i', metadataPath,
+    '-map', '0:a', '-map_metadata', '1', '-map_chapters', '1',
+    '-af', filter, '-c:a', 'libmp3lame', '-b:a', '128k',
+    '-id3v2_version', '3', '-write_id3v1', '1', outputPath,
+  ]);
+  const mastered = parseLoudnormJson(result.stderr);
+  if (result.status !== 0 || !Number.isFinite(mastered?.outputI)) {
+    throw new Error(`FFmpeg final MP3 assembly failed: ${result.stderr.trim()}`);
+  }
+  return mastered.normalizationType;
+}
+
+function readPcm(file, start, end) {
+  const buffer = new Float32Array(end - start);
+  const fd = fs.openSync(file, 'r');
+  try {
+    if (fs.readSync(fd, buffer, 0, buffer.byteLength, start * 4) !== buffer.byteLength) {
+      throw new Error('Incomplete PCM verification window.');
+    }
+    return buffer;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function verifyEncoded({ output, track, decoded, chunks, seams, totalSamples, target }) {
+  const result = execSpawn('ffmpeg', ['-y', '-v', 'error', '-xerror', '-i', output, ...PCM_FORMAT, decoded]);
+  if (result.status !== 0 || result.stderr.trim()) {
+    throw new Error(`Final MP3 decode verification failed: ${result.stderr.trim()}`);
+  }
+  if (seams.length !== chunks.length - 1) throw new Error('Incomplete join timeline.');
+  const count = fs.statSync(decoded).size / 4;
+  if (Math.abs(count - totalSamples) > samples(2)) {
+    throw new Error(`Decoded MP3 length changed by ${count - totalSamples} samples. Check the master and encoder delay.`);
+  }
+  // Read small, sample-addressed windows from one full decode. Seeking in an
+  // MP3 separately per join loses the decoder's bit reservoir and gapless trim.
+  const reports = [];
+  const problems = [];
+  for (const seam of seams) {
+    const start = Math.max(0, seam.leftEnd - AUDIT_WING);
+    const end = Math.min(count, totalSamples, seam.rightStart + AUDIT_WING);
+    try {
+      reports.push(auditSeam(seam, readPcm(track, start, end), readPcm(decoded, start, end), start));
+    } catch (err) {
+      problems.push(`${seam.kind} join ${seam.leftChunk} → ${seam.rightChunk} at ${(seam.leftEnd / RATE).toFixed(3)}s: ${err.message}`);
+    }
+  }
+  if (problems.length) {
+    throw new Error(`Review required in assembled.mp3 (unverified):\n- ${problems.join('\n- ')}\nListen to both source chunks before deciding on a replacement.`);
+  }
+  const measured = loudness(decoded, target);
+  if (Math.abs(measured.inputI - target) > 1.5 || measured.inputTp > 0) {
+    throw new Error(`Review final level: ${measured.inputI} LUFS, ${measured.inputTp} dBTP.`);
+  }
+  for (const chunk of chunks) {
+    const audio = readPcm(decoded, chunk.start, Math.min(count, chunk.end));
+    chunk.outputLufs = loudness(audio, target).inputI;
+  }
+  return { seams: reports, loudnessLufs: measured.inputI, truePeakDb: measured.inputTp };
 }
 
 function verifyWhisperTranscript(mp3Path, modelPath, chunks) {
@@ -976,6 +947,7 @@ export async function generateBriefing(options) {
     overwrite = false,
     workDir: explicitWorkDir,
     keepWorkDir = false,
+    cacheOnly = false,
     voiceIdOverride = null,
     modelIdOverride = null,
     configPath = DEFAULT_CONFIG_PATH,
@@ -1010,6 +982,9 @@ export async function generateBriefing(options) {
   const whisperModel = disableWhisper ? null : whisperModelOverride || config?.whisperModel || null;
 
   const chunks = buildChunks(briefing);
+  if (chunks.some(chunk => chunk.index && chunk.pauseBeforeMs < 20)) {
+    throw new Error('Each join needs at least 20 ms for two quiet margins. Increase the pause before synthesis.');
+  }
   const totalInputChars = chunks.reduce((sum, c) => sum + c.text.length, 0);
   const dateStamp = formatLocalDateStamp();
   const slug = slugify(briefing.title);
@@ -1044,6 +1019,7 @@ export async function generateBriefing(options) {
         sectionTitle: c.sectionTitle,
         chars: c.text.length,
         pauseBeforeMs: c.pauseBeforeMs,
+        sendsNextText: chunks[c.index + 1]?.partIndex > 0,
       })),
     };
   }
@@ -1058,7 +1034,7 @@ export async function generateBriefing(options) {
     throw new Error('Both ffmpeg and ffprobe must be installed and on PATH.');
   }
 
-  const apiKey = resolveApiKey(config, { mockAuth, apiBaseUrl });
+  let apiKey; // Only resolve credentials on a real cache miss.
 
   // Key workDir on title + voice + model (not full text) so editing a late paragraph reuses earlier chunks.
   const jobFingerprint = crypto
@@ -1079,15 +1055,22 @@ export async function generateBriefing(options) {
   let creditsThisRun = 0;
   let missingCostHeaderChunks = 0;
   let cachedChunksCount = 0;
+  let previousClip = null;
+  const scratch = fs.mkdtempSync(path.join(workDir, 'pcm-'));
+  const track = path.join(scratch, 'track.f32le');
+  const decoded = path.join(scratch, 'decoded.f32le');
+  const seams = [];
+  let cursor = 0;
 
   try {
     for (let i = 0; i < chunks.length; i += 1) {
       const chunk = chunks[i];
       const previousChunkText = i > 0 ? chunks[i - 1].text : null;
-      const nextText = i + 1 < chunks.length ? chunks[i + 1].text : null;
+      // Future words can leak into the tail. Only look ahead within this paragraph.
+      const nextText = chunks[i + 1]?.partIndex > 0 ? chunks[i + 1].text : null;
       const continuity = selectContinuityContext(priorRecords, previousChunkText);
 
-      const chunkKey = crypto
+      const keyFor = (nextText) => crypto
         .createHash('sha256')
         .update(
           JSON.stringify({
@@ -1102,28 +1085,36 @@ export async function generateBriefing(options) {
         )
         .digest('hex');
 
+      const chunkKey = keyFor(nextText);
       const pad = String(i).padStart(3, '0');
       const mp3Path = path.join(workDir, `chunk-${pad}.mp3`);
       const metaPath = path.join(workDir, `chunk-${pad}.meta.json`);
-      const normWavPath = path.join(workDir, `chunk-${pad}.norm.wav`);
 
       let meta = null;
+      let legacy = false;
       if (fs.existsSync(mp3Path) && fs.existsSync(metaPath) && fs.statSync(mp3Path).size > 0) {
         try {
           const candidate = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-          if (candidate && candidate.chunkKey === chunkKey) {
+          if (candidate?.chunkKey === chunkKey) {
             meta = candidate;
+          } else if (candidate && !candidate.words && candidate.chunkKey === keyFor(chunks[i + 1]?.text)) {
+            legacy = true;
           }
         } catch {
           meta = null;
         }
       }
 
+      if (legacy || (meta && !meta.words)) {
+        throw new Error(`Old cached chunk ${i + 1} lacks word timings. Keep the paid recording for review. A fresh work directory requires new credits.`);
+      }
       let fromCache = false;
       if (meta) {
         fromCache = true;
         cachedChunksCount += 1;
       } else {
+        if (cacheOnly) throw new Error(`No matching cache for chunk ${i + 1}. --cache-only prevents any synthesis.`);
+        apiKey ??= resolveApiKey(config, { mockAuth, apiBaseUrl });
         const synth = await synthesizeChunk({
           apiBaseUrl,
           apiKey,
@@ -1137,6 +1128,9 @@ export async function generateBriefing(options) {
           nextText,
         });
 
+        creditsThisRun += synth.characterCost ?? 0;
+        totalCredits += synth.characterCost ?? 0;
+        if (synth.characterCost === null) missingCostHeaderChunks++;
         fs.writeFileSync(mp3Path, synth.audioBuffer);
         const rawProbe = ffprobeJson(mp3Path);
         const rawDurationSec = Number.parseFloat(rawProbe?.format?.duration ?? '0');
@@ -1156,11 +1150,9 @@ export async function generateBriefing(options) {
           characterCost: synth.characterCost,
           rawDurationSec,
           alignmentCheck,
+          words: wordBounds(chunk.text, synth.alignment),
         };
         fs.writeFileSync(metaPath, `${JSON.stringify(meta, null, 2)}\n`);
-        if (synth.characterCost !== null) {
-          creditsThisRun += synth.characterCost;
-        }
       }
 
       if (!meta.requestId && chunks.length > 1) {
@@ -1172,10 +1164,9 @@ export async function generateBriefing(options) {
         synthesizedAtMs: Number.isFinite(meta.synthesizedAtMs) ? meta.synthesizedAtMs : null,
       });
 
-      if (meta.characterCost !== null && Number.isFinite(meta.characterCost)) {
-        totalCredits += meta.characterCost;
-      } else {
-        missingCostHeaderChunks += 1;
+      if (fromCache) {
+        if (Number.isFinite(meta.characterCost)) totalCredits += meta.characterCost;
+        else missingCostHeaderChunks++;
       }
 
       if (meta.alignmentCheck?.warnings?.length) {
@@ -1184,34 +1175,178 @@ export async function generateBriefing(options) {
         }
       }
 
-      const norm = normalizeChunkAudio(mp3Path, normWavPath, briefing.targetLufs);
-      for (const w of norm.warnings) {
-        verificationWarnings.push(`Chunk ${i + 1}: ${w}`);
-      }
-
       chunkResults.push({
         index: i,
-        sectionIndex: chunk.sectionIndex,
-        sectionTitle: chunk.sectionTitle,
         chars: chunk.text.length,
-        requestId: meta.requestId,
-        characterCost: meta.characterCost,
-        cached: fromCache,
-        wavPath: normWavPath,
-        durationSec: norm.durationSec,
-        measuredLufs: norm.measuredLufs,
-        outputLufs: norm.outputLufs,
-        normalizationType: norm.normalizationType,
       });
+
+      try {
+        const pcm = decodeChunk(mp3Path);
+        const clip = inspectChunk(pcm, meta.words, {
+          checkStart: i > 0,
+          checkEnd: i + 1 < chunks.length,
+          beforeMs: chunk.pauseBeforeMs,
+          afterMs: chunks[i + 1]?.pauseBeforeMs,
+        });
+        // One gain per recording. Only the assembled programme goes through
+        // the two-pass master, so a compressor never resets at a boundary.
+        const measured = loudness(clip.pcm, briefing.targetLufs);
+        levelChunk(clip, briefing.targetLufs - measured.inputI);
+        if (previousClip) {
+          const { seam, bridge } = makeJoin(previousClip, clip, chunk, cursor);
+          seams.push(seam);
+          fs.appendFileSync(track, bridge);
+          cursor += bridge.length;
+        }
+        const start = cursor;
+        fs.appendFileSync(track, clip.pcm);
+        cursor += clip.pcm.length;
+        Object.assign(chunkResults[i], {
+          start,
+          end: cursor,
+          durationSec: clip.pcm.length / RATE,
+          measuredLufs: measured.inputI,
+        });
+        previousClip = clip;
+      } catch (err) {
+        throw new Error(`Review chunk ${i + 1} (${path.basename(mp3Path)}, chapter ${chunk.sectionIndex + 1}, paragraph ${chunk.paragraphIndex + 1}, part ${chunk.partIndex + 1}): ${err.message}. Listen to the source before replacing it. No automatic resynthesis.`);
+      }
     }
+
+    verificationWarnings.push(...detectSpeechRateOutliers(chunkResults));
+    const chapters = chunks.filter(c => c.isChapterStart).map(c => ({
+      title: c.sectionTitle,
+      startMs: Math.round(chunkResults[c.index].start * 1000 / RATE),
+    }));
+    const totalDurationMs = Math.round(cursor * 1000 / RATE);
+    for (let i = 0; i < chapters.length; i++) {
+      chapters[i].endMs = chapters[i + 1]?.startMs ?? totalDurationMs;
+    }
+
+    const commentText =
+      missingCostHeaderChunks === 0
+        ? `Voice ${voiceId}, model ${modelId}, ${totalCredits} credits`
+        : `Voice ${voiceId}, model ${modelId}`;
+
+    const ffmetadataText = buildFfmetadata({
+      title: briefing.title,
+      date: dateStamp,
+      comment: commentText,
+      chapters,
+    });
+    const ffmetadataPath = path.join(workDir, 'ffmetadata.txt');
+    fs.writeFileSync(ffmetadataPath, ffmetadataText);
+
+    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    const tempOutputPath = path.join(workDir, 'assembled.mp3');
+
+    const normalizationType = masterTrack(track, ffmetadataPath, tempOutputPath, briefing.targetLufs);
+    const audit = verifyEncoded({
+      output: tempOutputPath, track, decoded, chunks: chunkResults, seams, totalSamples: cursor, target: briefing.targetLufs,
+    });
+
+    // Check the embedded timeline as well as the gapless decoded length.
+    const finalProbe = ffprobeJson(tempOutputPath);
+    const finalDurationSec = Number.parseFloat(finalProbe?.format?.duration ?? '0');
+    const expectedDurationSec = totalDurationMs / 1000;
+    const durationDiffSec = Math.abs(finalDurationSec - expectedDurationSec);
+    const durationToleranceSec = 0.08; // Up to a few MP3 frames of container padding.
+    if (!Number.isFinite(finalDurationSec) || durationDiffSec > durationToleranceSec) {
+      throw new Error(
+        `Final MP3 duration mismatch: got ${finalDurationSec.toFixed(2)}s, expected ${expectedDurationSec.toFixed(2)}s.`
+      );
+    }
+
+    const probedChapters = Array.isArray(finalProbe?.chapters) ? finalProbe.chapters : [];
+    if (probedChapters.length !== briefing.sections.length) {
+      throw new Error(
+        `Embedded chapter count mismatch: got ${probedChapters.length}, expected ${briefing.sections.length}.`
+      );
+    }
+    for (let i = 0; i < briefing.sections.length; i += 1) {
+      const probed = probedChapters[i];
+      for (const field of ['start', 'end']) {
+        const value = Number(probed?.[field + '_time']) * 1000;
+        if (!Number.isFinite(value) || Math.abs(value - chapters[i][field + 'Ms']) > 1) {
+          throw new Error(`Embedded chapter ${i + 1} ${field} does not match the edited timeline.`);
+        }
+      }
+      const actualTitle = probedChapters[i]?.tags?.title ?? '';
+      if (actualTitle !== briefing.sections[i].title) {
+        throw new Error(
+          `Embedded chapter ${i + 1} title mismatch: got "${actualTitle}", expected "${briefing.sections[i].title}".`
+        );
+      }
+    }
+
+    // Optional whisper-cli transcript check
+    let whisperReport = null;
+    if (whisperModel) {
+      whisperReport = verifyWhisperTranscript(tempOutputPath, whisperModel, chunks);
+      if (whisperReport.warnings.length > 0) {
+        verificationWarnings.push(...whisperReport.warnings);
+      }
+    }
+
+    // Move verified MP3 into final destination
+    fs.copyFileSync(tempOutputPath, outputPath);
+
+    if (!keepWorkDir && !cacheOnly) {
+      fs.rmSync(workDir, { recursive: true, force: true });
+    }
+
+    const fileSizeBytes = fs.statSync(outputPath).size;
+
+    return {
+      dryRun: false,
+      title: briefing.title,
+      outputPath,
+      fileUrl: pathToFileURL(outputPath).href,
+      fileSizeBytes,
+      durationSec: cursor / RATE,
+      durationFormatted: formatDuration(cursor / RATE),
+      voiceId,
+      modelId,
+      outputFormat,
+      chunkCount: chunks.length,
+      cachedChunksCount,
+      totalInputChars,
+      totalCredits: missingCostHeaderChunks === chunks.length ? null : totalCredits,
+      creditsThisRun,
+      missingCostHeaderChunks,
+      chunkLoudness: chunkResults.map((c) => ({
+        index: c.index + 1,
+        inputLufs: c.measuredLufs,
+        outputLufs: c.outputLufs,
+        normalizationType: 'linear',
+      })),
+      chapters: chapters.map((ch) => ({
+        index: ch.index + 1,
+        title: ch.title,
+        startSec: ch.startMs / 1000,
+        startFormatted: formatDuration(ch.startMs / 1000),
+        endSec: ch.endMs / 1000,
+      })),
+      verification: {
+        decodeClean: true,
+        durationMatched: true,
+        chaptersVerified: true,
+        normalizationType,
+        ...audit,
+        whisper: whisperReport,
+        warnings: verificationWarnings,
+      },
+      workDirKept: keepWorkDir || cacheOnly ? workDir : null,
+    };
   } catch (err) {
     if (Number.isFinite(err?.characterCost)) {
       creditsThisRun += err.characterCost;
       totalCredits += err.characterCost;
     }
     const detail = sanitizeSecret(err?.message || String(err), apiKey);
+    const missingCosts = missingCostHeaderChunks ? 'Some character-cost headers missing. ' : '';
     const wrapped = new Error(
-      `${detail}\nPartial progress: ${chunkResults.length}/${chunks.length} chunks completed | credits this run: ${creditsThisRun} (total incl. cached: ${totalCredits}).\nWork dir preserved for zero-rebill resume: ${workDir}\nRe-run with: --work-dir "${workDir}"`
+      `${detail}\nPartial progress: ${chunkResults.length}/${chunks.length} chunks completed | credits this run: ${creditsThisRun} (total incl. cached: ${totalCredits}).\n${missingCosts}Work dir preserved: ${workDir}\nInspect without new charges: --cache-only --work-dir "${workDir}"`
     );
     wrapped.partialCreditsThisRun = creditsThisRun;
     wrapped.partialTotalCredits = totalCredits;
@@ -1219,184 +1354,10 @@ export async function generateBriefing(options) {
     wrapped.totalChunks = chunks.length;
     wrapped.workDir = workDir;
     throw wrapped;
+  } finally {
+    // The paid source chunks and metadata are sufficient for resume.
+    fs.rmSync(scratch, { recursive: true, force: true });
   }
-
-  // Cross-chunk speech-rate outlier verification
-  const rateOutlierWarnings = detectSpeechRateOutliers(chunkResults);
-  verificationWarnings.push(...rateOutlierWarnings);
-
-  // Generate pause silence WAVs for any unique pause duration > 0
-  const pauseWavs = new Map();
-  for (const chunk of chunks) {
-    if (chunk.pauseBeforeMs > 0 && !pauseWavs.has(chunk.pauseBeforeMs)) {
-      const pausePath = path.join(workDir, `silence-${chunk.pauseBeforeMs}ms.wav`);
-      generateSilenceWav(pausePath, chunk.pauseBeforeMs);
-      pauseWavs.set(chunk.pauseBeforeMs, pausePath);
-    }
-  }
-
-  // Build concat list
-  const concatLines = [];
-  for (let i = 0; i < chunks.length; i += 1) {
-    if (i > 0 && chunks[i].pauseBeforeMs > 0) {
-      concatLines.push(`file '${escapeConcatPath(pauseWavs.get(chunks[i].pauseBeforeMs))}'`);
-    }
-    concatLines.push(`file '${escapeConcatPath(chunkResults[i].wavPath)}'`);
-  }
-  const concatListPath = path.join(workDir, 'concat.txt');
-  fs.writeFileSync(concatListPath, `${concatLines.join('\n')}\n`);
-
-  // Compute exact chapter boundaries from normalized WAV durations
-  const { chapters, totalDurationMs } = computeChapterBoundaries(
-    briefing.sections,
-    chunkResults.map((c) => c.durationSec),
-    chunks
-  );
-
-  const commentText =
-    missingCostHeaderChunks === 0
-      ? `Voice ${voiceId}, model ${modelId}, ${totalCredits} credits`
-      : `Voice ${voiceId}, model ${modelId}`;
-
-  const ffmetadataText = buildFfmetadata({
-    title: briefing.title,
-    date: dateStamp,
-    comment: commentText,
-    chapters,
-  });
-  const ffmetadataPath = path.join(workDir, 'ffmetadata.txt');
-  fs.writeFileSync(ffmetadataPath, ffmetadataText);
-
-  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  const tempOutputPath = path.join(workDir, 'assembled.mp3');
-
-  const encodeRes = execSpawn('ffmpeg', [
-    '-y',
-    '-hide_banner',
-    '-v',
-    'error',
-    '-f',
-    'concat',
-    '-safe',
-    '0',
-    '-i',
-    concatListPath,
-    '-i',
-    ffmetadataPath,
-    '-map',
-    '0:a',
-    '-map_metadata',
-    '1',
-    '-map_chapters',
-    '1',
-    '-c:a',
-    'libmp3lame',
-    '-ar',
-    '44100',
-    '-ac',
-    '1',
-    '-b:a',
-    '128k',
-    '-id3v2_version',
-    '3',
-    '-write_id3v1',
-    '1',
-    tempOutputPath,
-  ]);
-  if (encodeRes.status !== 0) {
-    throw new Error(`FFmpeg final MP3 assembly failed: ${encodeRes.stderr.trim()}`);
-  }
-
-  // Verification 1: full decode integrity check
-  const decodeCheck = execSpawn('ffmpeg', ['-v', 'error', '-i', tempOutputPath, '-f', 'null', '-']);
-  if (decodeCheck.status !== 0 || decodeCheck.stderr.trim().length > 0) {
-    throw new Error(`Final MP3 decode verification failed: ${decodeCheck.stderr.trim()}`);
-  }
-
-  // Verification 2: ffprobe duration + chapter check
-  const finalProbe = ffprobeJson(tempOutputPath);
-  const finalDurationSec = Number.parseFloat(finalProbe?.format?.duration ?? '0');
-  const expectedDurationSec = totalDurationMs / 1000;
-  const durationDiffSec = Math.abs(finalDurationSec - expectedDurationSec);
-  const durationToleranceSec = Math.max(0.5, expectedDurationSec * 0.015);
-  if (!Number.isFinite(finalDurationSec) || durationDiffSec > durationToleranceSec) {
-    throw new Error(
-      `Final MP3 duration mismatch: got ${finalDurationSec.toFixed(2)}s, expected ${expectedDurationSec.toFixed(2)}s.`
-    );
-  }
-
-  const probedChapters = Array.isArray(finalProbe?.chapters) ? finalProbe.chapters : [];
-  if (probedChapters.length !== briefing.sections.length) {
-    throw new Error(
-      `Embedded chapter count mismatch: got ${probedChapters.length}, expected ${briefing.sections.length}.`
-    );
-  }
-  for (let i = 0; i < briefing.sections.length; i += 1) {
-    const actualTitle = probedChapters[i]?.tags?.title ?? '';
-    if (actualTitle !== briefing.sections[i].title) {
-      throw new Error(
-        `Embedded chapter ${i + 1} title mismatch: got "${actualTitle}", expected "${briefing.sections[i].title}".`
-      );
-    }
-  }
-
-  // Verification 3: optional whisper-cli transcript check
-  let whisperReport = null;
-  if (whisperModel) {
-    whisperReport = verifyWhisperTranscript(tempOutputPath, whisperModel, chunks);
-    if (whisperReport.warnings.length > 0) {
-      verificationWarnings.push(...whisperReport.warnings);
-    }
-  }
-
-  // Move verified MP3 into final destination
-  fs.copyFileSync(tempOutputPath, outputPath);
-
-  if (!keepWorkDir) {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
-
-  const fileSizeBytes = fs.statSync(outputPath).size;
-
-  return {
-    dryRun: false,
-    title: briefing.title,
-    outputPath,
-    fileUrl: pathToFileURL(outputPath).href,
-    fileSizeBytes,
-    durationSec: finalDurationSec,
-    durationFormatted: formatDuration(finalDurationSec),
-    voiceId,
-    modelId,
-    outputFormat,
-    chunkCount: chunks.length,
-    cachedChunksCount,
-    totalInputChars,
-    totalCredits: missingCostHeaderChunks === chunks.length ? null : totalCredits,
-    creditsThisRun,
-    missingCostHeaderChunks,
-    chunkLoudness: chunkResults.map((c) => ({
-      index: c.index + 1,
-      inputLufs: c.measuredLufs,
-      outputLufs: c.outputLufs,
-      normalizationType: c.normalizationType,
-    })),
-    chapters: chapters.map((ch) => ({
-      index: ch.index + 1,
-      title: ch.title,
-      startSec: Number((ch.startMs / 1000).toFixed(2)),
-      startFormatted: formatDuration(ch.startMs / 1000),
-      endSec: Number((ch.endMs / 1000).toFixed(2)),
-    })),
-    verification: {
-      decodeClean: true,
-      durationMatched: true,
-      chaptersVerified: true,
-      whisper: whisperReport,
-      warnings: verificationWarnings,
-    },
-    workDirKept: keepWorkDir ? workDir : null,
-  };
 }
 
 function parseCliArgs(argv) {
@@ -1464,6 +1425,9 @@ function parseCliArgs(argv) {
         break;
       case '--work-dir':
         args.workDir = nextVal();
+        break;
+      case '--cache-only':
+        args.cacheOnly = true;
         break;
       case '--keep-work-dir':
         args.keepWorkDir = true;
@@ -1550,6 +1514,7 @@ Options:
   --overwrite                Overwrite existing output file instead of adding -2, -3 suffix
   --work-dir <path>          Working directory for chunk cache/resume (default in /tmp)
   --keep-work-dir            Keep temp chunk files after completion
+  --cache-only               Recheck and keep the cache without synthesis or secret lookup
   --voice-id <id>            ElevenLabs voice ID (overrides saved defaultVoiceId, or saves it with --configure-*)
   --model-id <id>            Override default model (${DEFAULT_MODEL_ID})
   --strict-script            Fail pre-flight if spoken-text lint finds markdown/URLs/code/tables
@@ -1741,8 +1706,13 @@ async function main() {
     console.log(`  ${ch.index}. [${ch.startFormatted}] ${ch.title}`);
   }
   console.log(
-    `Verification: chunks=${result.chunkCount} (cached=${result.cachedChunksCount}), decode=OK, duration=OK, chapters=${result.chapters.length} OK`
+    `Verification: chunks=${result.chunkCount} (cached=${result.cachedChunksCount}), decode=OK, duration=OK, chapters=${result.chapters.length} OK, encoded joins=${result.verification.seams.length} checked, ${result.verification.loudnessLufs} LUFS`
   );
+  for (const join of result.verification.seams) {
+    if (join.removedLead || join.removedTail) {
+      console.log(`  Removed detached audio at ${join.kind} join ${join.leftChunk} → ${join.rightChunk} (${join.atSec}s, ${join.measuredMs}ms pause).`);
+    }
+  }
   if (result.verification.warnings.length > 0) {
     console.log('Warnings:');
     for (const w of result.verification.warnings) {

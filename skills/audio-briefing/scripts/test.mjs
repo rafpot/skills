@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { RATE, auditSeam, inspectChunk, levelChunk, makeJoin, samples, wordBounds } from './seams.mjs';
 
 import {
   DEFAULT_MODEL_ID,
@@ -44,7 +45,7 @@ function makeSyntheticMp3Base64(tempDir, name, { durationSec = 1.4, frequency = 
       '-i',
       `sine=frequency=${frequency}:sample_rate=44100:duration=${durationSec}`,
       '-af',
-      `volume=${volumeDb}dB`,
+      `volume=${volumeDb}dB,afade=t=in:d=0.04,afade=t=out:st=${durationSec - 0.04}:d=0.04,adelay=100:all=1,apad=pad_dur=0.2`,
       '-c:a',
       'libmp3lame',
       '-ar',
@@ -61,11 +62,11 @@ function makeSyntheticMp3Base64(tempDir, name, { durationSec = 1.4, frequency = 
   return fs.readFileSync(outPath).toString('base64');
 }
 
-function makeAlignmentForText(text, durationSec) {
+function makeAlignmentForText(text, durationSec, offset = 0.1) {
   const characters = Array.from(text);
   const step = durationSec / Math.max(1, characters.length);
-  const starts = characters.map((_, idx) => Number((idx * step).toFixed(4)));
-  const ends = characters.map((_, idx) => Number(((idx + 1) * step).toFixed(4)));
+  const starts = characters.map((_, idx) => Number((offset + idx * step).toFixed(4)));
+  const ends = characters.map((_, idx) => Number((offset + (idx + 1) * step).toFixed(4)));
   return {
     characters,
     character_start_times_seconds: starts,
@@ -360,7 +361,7 @@ test('end-to-end fixture run verifies ElevenLabs payload, continuity, non-flat c
       res.end(
         JSON.stringify({
           audio_base64: fixture.base64,
-          alignment: makeAlignmentForText(parsedBody.text, 1.4),
+          alignment: makeAlignmentForText(parsedBody.text, [1.5, 1.6, 1.4, 1.5, 1.3][idx]),
         })
       );
     });
@@ -419,7 +420,7 @@ test('end-to-end fixture run verifies ElevenLabs payload, continuity, non-flat c
       }
 
       assert.equal(recordedRequests[0].body.previous_request_ids, undefined);
-      assert.ok(recordedRequests[0].body.next_text.includes('first thing we confirmed'));
+      for (const request of recordedRequests) assert.equal(request.body.next_text, undefined);
 
       assert.deepEqual(recordedRequests[1].body.previous_request_ids, ['req_mock_0']);
       assert.deepEqual(recordedRequests[2].body.previous_request_ids, ['req_mock_0', 'req_mock_1']);
@@ -442,6 +443,9 @@ test('end-to-end fixture run verifies ElevenLabs payload, continuity, non-flat c
       assert.equal(result.missingCostHeaderChunks, 0);
       assert.equal(result.verification.decodeClean, true);
       assert.equal(result.verification.chaptersVerified, true);
+      assert.ok(Math.abs(result.verification.loudnessLufs + 16) <= 1.5);
+      assert.deepEqual(result.verification.seams.map(join => join.kind), ['paragraph', 'chapter', 'paragraph', 'chapter']);
+      assert.equal(result.verification.seams.length, result.chunkCount - 1);
       assert.ok(fs.existsSync(outputPath));
 
       const probe = ffprobeJson(outputPath);
@@ -664,4 +668,301 @@ test('reports missing character-cost headers transparently instead of assuming f
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('word protection ignores punctuation padding and rejects incomplete or corrupt alignment', () => {
+  const text = '“Wait!”';
+  const alignment = makeAlignmentForText(text, 0.7);
+  assert.deepEqual(wordBounds(text, alignment), { startSec: 0.2, wordEndSec: 0.6 });
+  assert.match(wordBounds('“Wait for me!”', alignment).problem, /mismatched/);
+  assert.match(wordBounds(text, null).problem, /missing/);
+  alignment.character_start_times_seconds[2] = 0;
+  assert.match(wordBounds(text, alignment).problem, /out-of-order/);
+  assert.throws(() => splitParagraphText('abc ' + 'x'.repeat(201), 200), /word exceeds/);
+});
+
+// Deterministic signal envelopes only. The timestamps, quiet valleys and
+// short bursts exercise the editor without any voice samples or API calls.
+function burst(pcm, startMs, endMs, scale, rampMs = 0, seed = 1) {
+  const start = samples(startMs);
+  const end = samples(endMs);
+  for (let i = start; i < end; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const envelope = rampMs ? Math.min(1, (i - start) / samples(rampMs), (end - i) / samples(rampMs)) : 1;
+    pcm[i] = (seed / 2147483648 - 1) * scale * envelope;
+  }
+  return pcm;
+}
+
+function envelopeFixture({ length = 1800, start = 200, end = 1200, seed = 1, scale = 0.28 } = {}) {
+  const pcm = burst(new Float32Array(samples(length)), 0, length, 0.00009);
+  return burst(pcm, start, end, scale, 40, seed);
+}
+
+const WORD = { startSec: 0.2, wordEndSec: 1.2 };
+
+test('preserves a connected soft breath, removes the detached clipped onset and keeps every timed sample', () => {
+  const pcm = envelopeFixture({ length: 1580 });
+  burst(pcm, 1200, 1510, 0.04, 30);
+  burst(pcm, 1550, 1580, 0.09);
+  const before = pcm.slice(samples(200), samples(1510));
+  const clip = inspectChunk(pcm, WORD);
+  assert.equal(clip.removedTail, true);
+  assert.ok(clip.tailTrim >= samples(30));
+  assert.ok(clip.tailTrim <= samples(70));
+  levelChunk(clip, 0);
+  const offset = samples(200) - clip.headTrim;
+  assert.deepEqual(clip.pcm.slice(offset, offset + before.length), before);
+  assert.equal(Math.abs(clip.pcm.at(-1)), 0);
+});
+
+test('removes a late burst after a second of quiet and a detached leading breath without stacking silence', () => {
+  const source = envelopeFixture({ length: 2300 });
+  burst(source, 2200, 2300, 0.3);
+  const next = envelopeFixture({ start: 500, end: 1500 });
+  burst(next, 40, 330, 0.04, 25);
+  const left = inspectChunk(source, WORD);
+  const right = inspectChunk(next, { startSec: 0.5, wordEndSec: 1.5 });
+  levelChunk(left, 0);
+  levelChunk(right, 0);
+  const { bridge, seam } = makeJoin(left, right, { pauseBeforeMs: 450, index: 1 }, left.pcm.length);
+  assert.equal(seam.removedTail, true);
+  assert.equal(seam.removedLead, true);
+  assert.equal(seam.targetMs, seam.trailingMs + seam.bridgeMs + seam.leadingMs);
+  assert.equal(seam.rightStart - seam.leftEnd, samples(450));
+  assert.ok(bridge.some(x => Math.abs(x) > 0.00001));
+  assert.ok(bridge.every(x => Math.abs(x) < 0.0002));
+  assert.equal(Math.abs(bridge[0] - left.pcm.at(-1)), 0);
+  assert.equal(Math.abs(bridge.at(-1) - right.pcm[0]), 0);
+});
+
+test('refuses cuts, overloads, alignment overruns, close consonants and inseparable sounds', () => {
+  const hotTail = envelopeFixture({ length: 1200 });
+  burst(hotTail, 1150, 1200, 0.2);
+  assert.throws(() => inspectChunk(hotTail, WORD), /hot edge/);
+  const hotHead = envelopeFixture({ start: 0 });
+  burst(hotHead, 0, 40, 0.2);
+  assert.throws(() => inspectChunk(hotHead, { ...WORD, startSec: 0 }), /hot edge/);
+  const paddedCut = envelopeFixture();
+  burst(paddedCut, 1150, 1200, 0.2);
+  assert.throws(() => inspectChunk(paddedCut, WORD), /abrupt/);
+  const overloaded = envelopeFixture();
+  overloaded.fill(1, samples(1100), samples(1110));
+  assert.throws(() => inspectChunk(overloaded, WORD), /clipping/);
+  const unclear = envelopeFixture();
+  burst(unclear, 1240, 1310, 0.09);
+  assert.throws(() => inspectChunk(unclear, WORD), /ambiguous/);
+  const connected = envelopeFixture({ end: 1510 });
+  assert.throws(() => inspectChunk(connected, WORD), /unseparated/);
+  assert.throws(() => inspectChunk(connected, { ...WORD, wordEndSec: 1.9 }), /outside decoded/);
+  assert.throws(() => inspectChunk(new Float32Array(RATE * 2), WORD), /no reliable speech/);
+  assert.throws(() => inspectChunk(envelopeFixture(), { ...WORD, wordEndSec: 1.65 }), /no speech/);
+});
+
+test('ambiguous double breaths and insufficient pause budgets stop before encoding', () => {
+  const tail = inspectChunk(burst(envelopeFixture(), 1200, 1500, 0.04, 30), WORD);
+  const head = inspectChunk(burst(envelopeFixture({ start: 500 }), 200, 500, 0.04, 30), { ...WORD, startSec: 0.5 });
+  assert.throws(() => makeJoin(tail, head, { pauseBeforeMs: 450 }, 0), /double breath/);
+  assert.throws(() => makeJoin(tail, inspectChunk(envelopeFixture(), WORD), { pauseBeforeMs: 5 }, 0), /too short/);
+});
+
+test('final waveform audit catches a blip, missing speech, a hard mute, changed pause and repeated audio', () => {
+  const pcm = envelopeFixture({ start: 0, end: 800, length: 2050 });
+  burst(pcm, 1250, 2050, 0.2, 40, 17);
+  const seam = { leftEnd: samples(800), rightStart: samples(1250), targetMs: 450, leftGate: -49, rightGate: -49 };
+  assert.equal(auditSeam(seam, pcm, pcm, 0).measuredMs, 450);
+  const burstInGap = burst(pcm.slice(), 920, 945, 0.09);
+  assert.throws(() => auditSeam(seam, pcm, burstInGap, 0), /unexpected sound/);
+  const missing = pcm.slice();
+  missing.fill(0, samples(1250), samples(1310));
+  assert.throws(() => auditSeam(seam, pcm, missing, 0), /dropout|changed/);
+  const mute = pcm.slice();
+  mute.fill(0, samples(900), samples(1000));
+  assert.throws(() => auditSeam(seam, pcm, mute, 0), /digital silence/);
+  assert.throws(() => auditSeam({ ...seam, targetMs: 220 }, pcm, pcm, 0), /measured pause/);
+  const copied = pcm.slice();
+  copied.set(pcm.subarray(samples(683), samples(800)), samples(1250));
+  assert.throws(() => auditSeam(seam, copied, copied, 0), /repeated speech/);
+});
+
+function encodeFixture(file, pcm) {
+  const res = spawnSync('ffmpeg', [
+    '-y', '-v', 'error', '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0',
+    '-c:a', 'libmp3lame', '-b:a', '128k', file,
+  ], { input: pcm });
+  assert.equal(res.status, 0, res.stderr.toString());
+  return fs.readFileSync(file).toString('base64');
+}
+
+function decodeFixture(file) {
+  const res = spawnSync('ffmpeg', [
+    '-v', 'error', '-i', file, '-ar', String(RATE), '-ac', '1', '-f', 'f32le', 'pipe:1',
+  ], { maxBuffer: 16 * 1024 * 1024 });
+  assert.equal(res.status, 0, res.stderr.toString());
+  return new Float32Array(res.stdout.buffer, res.stdout.byteOffset, res.stdout.length / 4);
+}
+
+test('split, paragraph and chapter joins survive real MP3 encoding, with measured gaps, retimed chapters and free replay', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'audio-briefing-joins-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const fixtures = [
+    burst(envelopeFixture({ length: 2300 }), 2200, 2300, 0.25),
+    burst(envelopeFixture({ seed: 2, scale: 0.1 }), 1430, 1720, 0.019, 20),
+    burst(burst(envelopeFixture({ seed: 3, length: 1580 }), 1200, 1510, 0.038, 30), 1550, 1580, 0.1),
+    burst(envelopeFixture({ seed: 4, scale: 0.18 }), 0, 65, 0.025, 20),
+  ].map((pcm, i) => encodeFixture(path.join(tmp, `source-${i}.mp3`), pcm));
+  const requests = [];
+  const mock = await startMockServer((_req, res, body) => {
+    const index = requests.length;
+    const request = JSON.parse(body);
+    requests.push(request);
+    res.writeHead(200, { 'request-id': 'fixture-' + index, 'character-cost': '17' });
+    res.end(JSON.stringify({
+      audio_base64: fixtures[index],
+      alignment: makeAlignmentForText(request.text, 1, 0.2),
+    }));
+  });
+  t.after(() => mock.close());
+  const inputPath = path.join(tmp, 'input.json');
+  const options = {
+    inputPath, outputPath: path.join(tmp, 'out.mp3'), workDir: path.join(tmp, 'cache'), keepWorkDir: true,
+    configPath: path.join(tmp, 'absent.json'), apiBaseUrl: mock.baseUrl, mockAuth: true,
+  };
+  const input = {
+    title: 'Measured joins', voiceId: TEST_VOICE_ID, maxChunkChars: 200,
+    sections: [
+      { title: 'One', paragraphs: ['A single sentence fills the first part of this example. '.repeat(4), 'Another sentence.'] },
+      { title: 'Two', paragraphs: ['So we can continue.'] },
+    ],
+  };
+  fs.writeFileSync(inputPath, JSON.stringify(input));
+  const result = await generateBriefing(options);
+  assert.equal(requests.length, 4);
+  assert.equal(requests[0].next_text, requests[1].text);
+  assert.ok(requests.slice(1).every(request => !('next_text' in request)));
+  const joins = result.verification.seams;
+  assert.deepEqual(joins.map(j => j.kind), ['split', 'paragraph', 'chapter']);
+  assert.deepEqual(joins.map(j => j.targetMs), [220, 450, 900]);
+  assert.ok(joins.every(j => j.removedTail));
+  assert.ok(joins.at(-1).removedLead);
+  const encoded = decodeFixture(result.outputPath);
+  for (const join of joins) {
+    assert.ok(Math.abs(join.targetMs - join.measuredMs) <= 20);
+    assert.ok(Math.abs(join.bridgeMs + join.leadingMs + join.trailingMs - join.targetMs) < 0.2);
+    const middle = encoded.subarray(join.leftEnd + samples(15), join.rightStart - samples(15));
+    assert.ok(middle.every(value => Math.abs(value) < 0.006), 'no leftover burst or breath');
+    assert.ok(middle.some(value => Math.abs(value) > 1e-6), 'no digital mute');
+    const audible = part => part.some(value => Math.abs(value) > 0.018);
+    assert.ok(audible(encoded.subarray(join.leftEnd - samples(45), join.leftEnd)));
+    assert.ok(audible(encoded.subarray(join.rightStart, join.rightStart + samples(45))));
+  }
+  const probe = ffprobeJson(result.outputPath);
+  // First 200ms lead, three one-second phrases, the retained 310ms
+  // exhale, all three target pauses and the chapter's 30ms preroll.
+  assert.ok(Math.abs(Number(probe.chapters[1].start_time) - 5.05) < 0.035);
+  assert.equal(result.chapters[1].startSec, Number(probe.chapters[1].start_time));
+  assert.ok(Math.abs(Number(probe.chapters.at(-1).end_time) - encoded.length / RATE) <= 0.001);
+
+  // Corrupt a middle join then encode again. The MP3 still decodes and
+  // has the correct duration. The waveform check must catch the new sound.
+  const changed = encoded.slice();
+  const atMs = joins[1].leftEnd * 1000 / RATE + 170;
+  burst(changed, atMs, atMs + 25, 0.05);
+  const damagedFile = path.join(tmp, 'damaged.mp3');
+  encodeFixture(damagedFile, changed);
+  const damaged = decodeFixture(damagedFile);
+  assert.equal(damaged.length, encoded.length);
+  assert.throws(() => auditSeam(joins[1], encoded, damaged, 0), /unexpected sound/);
+
+  input.chapterPauseMs = 710;
+  fs.writeFileSync(inputPath, JSON.stringify(input));
+  const replay = await generateBriefing({ ...options, cacheOnly: true, mockAuth: false });
+  assert.equal(replay.creditsThisRun, 0);
+  assert.equal(replay.totalCredits, 68);
+  assert.equal(replay.cachedChunksCount, 4);
+  assert.equal(replay.verification.seams.at(-1).targetMs, 710);
+  assert.ok(Math.abs(result.chapters[1].startSec - replay.chapters[1].startSec - 0.19) < 0.001);
+  assert.equal(requests.length, 4);
+});
+
+test('a questionable edge stops further spending, names the source, preserves the cache and never publishes', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'audio-briefing-stop-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const pcm = burst(envelopeFixture({ length: 1200 }), 1170, 1200, 0.2);
+  const audio = encodeFixture(path.join(tmp, 'bad.mp3'), pcm);
+  let calls = 0;
+  const mock = await startMockServer((_req, res, body) => {
+    calls++;
+    res.writeHead(200, { 'request-id': 'paid', 'character-cost': '19' });
+    res.end(JSON.stringify({ audio_base64: audio, alignment: makeAlignmentForText(JSON.parse(body).text, 1, 0.2) }));
+  });
+  t.after(() => mock.close());
+  const options = {
+    inputPath: path.join(tmp, 'input.json'), outputPath: path.join(tmp, 'existing.mp3'), overwrite: true,
+    configPath: path.join(tmp, 'absent.json'), workDir: path.join(tmp, 'paid'), apiBaseUrl: mock.baseUrl, mockAuth: true,
+  };
+  fs.writeFileSync(options.inputPath, JSON.stringify({
+    title: 'Check', voiceId: TEST_VOICE_ID, sections: [{ title: 'One', paragraphs: ['First.', 'Second.'] }],
+  }));
+  fs.writeFileSync(options.outputPath, 'existing');
+  await assert.rejects(generateBriefing(options), err => {
+    assert.match(err.message, /Review chunk 1 .*chunk-000.mp3.*hot edge/);
+    assert.equal(err.partialCreditsThisRun, 19);
+    assert.equal(err.completedChunks, 1);
+    return true;
+  });
+  await assert.rejects(generateBriefing({ ...options, cacheOnly: true }), err => {
+    assert.match(err.message, /hot edge/);
+    assert.equal(err.partialCreditsThisRun, 0);
+    assert.equal(err.partialTotalCredits, 19);
+    return true;
+  });
+  const metaPath = path.join(options.workDir, 'chunk-000.meta.json');
+  const cached = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  delete cached.words;
+  fs.writeFileSync(metaPath, JSON.stringify(cached));
+  await assert.rejects(generateBriefing(options), /lacks word timings/);
+  await assert.rejects(generateBriefing({ ...options, voiceIdOverride: 'other', cacheOnly: true }), /No matching cache/);
+  assert.equal(fs.readFileSync(options.outputPath, 'utf8'), 'existing');
+  assert.equal(calls, 1);
+});
+
+test('encoded duplicate failures identify every affected join and block publication, including an overwrite', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'audio-briefing-duplicate-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const pcm = envelopeFixture();
+  // The first and last 160ms share a waveform inside the timed words.
+  // There is no safe point at which the automatic editor could remove it.
+  const copy = new Float32Array(samples(160));
+  for (let i = 0; i < copy.length; i++) {
+    const ramp = Math.min(1, i / samples(25), (copy.length - i) / samples(25));
+    copy[i] = 0.16 * ramp * Math.sin(0.032 * i + 0.000003 * i * i);
+  }
+  pcm.set(copy, samples(200));
+  pcm.set(copy, samples(1040));
+  const audio = encodeFixture(path.join(tmp, 'source.mp3'), pcm);
+  const mock = await startMockServer((_req, res, body) => {
+    res.writeHead(200, { 'character-cost': '11' });
+    res.end(JSON.stringify({ audio_base64: audio, alignment: makeAlignmentForText(JSON.parse(body).text, 1, 0.2) }));
+  });
+  t.after(() => mock.close());
+  const inputPath = path.join(tmp, 'input.json');
+  const outputPath = path.join(tmp, 'output.mp3');
+  const workDir = path.join(tmp, 'cache');
+  fs.writeFileSync(outputPath, 'previous version');
+  fs.writeFileSync(inputPath, JSON.stringify({
+    title: 'Two uncertain joins', voiceId: TEST_VOICE_ID,
+    sections: [{ title: 'One', paragraphs: ['First.', 'Second.'] }, { title: 'Two', paragraphs: ['Last.'] }],
+  }));
+  await assert.rejects(generateBriefing({
+    inputPath, outputPath, workDir, overwrite: true, configPath: path.join(tmp, 'absent.json'),
+    apiBaseUrl: mock.baseUrl, mockAuth: true,
+  }), err => {
+    assert.match(err.message, /paragraph join 1 → 2 at .*repeated speech/);
+    assert.match(err.message, /chapter join 2 → 3 at .*repeated speech/);
+    assert.equal(err.partialCreditsThisRun, 33);
+    return true;
+  });
+  assert.equal(fs.readFileSync(outputPath, 'utf8'), 'previous version');
+  assert.ok(fs.existsSync(path.join(workDir, 'assembled.mp3')));
 });

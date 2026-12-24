@@ -229,7 +229,9 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 
 ### audio-briefing: turn reviews and plans into spoken MP3 briefings
 
-**What it does.** Rewrites a technical review, investigation, plan or document into a natural spoken script—story-driven, separating verified facts from suggestions, with tables, links and code turned into plain speech rather than read verbatim—then synthesizes it through ElevenLabs (`eleven_multilingual_v2`, `/with-timestamps`, rolling `previous_request_ids` and `next_text` continuity), volume-balances chunks with FFmpeg (`-16 LUFS`), embeds ID3v2 chapters into a single MP3 in `~/Downloads`, verifies completeness, and reports actual credits summed from ElevenLabs `character-cost` response headers.
+**What it does.** Rewrites a review, investigation, plan or document as a conversational script. It separates findings from suggestions and explains tables, links and code in plain speech. ElevenLabs voices the script, with lookahead limited to splits inside a paragraph. The skill delivers one chaptered MP3 in `~/Downloads` and reports the actual credits from `character-cost` headers.
+
+**How it checks the joins.** Word timings and the recording guide each edit. The generator removes clearly separated stray sounds, counts existing silence toward each pause and balances the full track to `-16 LUFS`. It checks every join and chapter time in the encoded MP3. An uncertain cut stops delivery and identifies what to review. Use `--cache-only` to recheck saved chunks without calling ElevenLabs.
 
 **Safe key setup.** No raw API keys ever touch chat, repos, logs or shell history. On first run, the skill stores only a non-secret 1Password (`op://`) or macOS Keychain pointer plus your chosen default voice ID in `~/.config/audio-briefing/config.json` (`0600`), fetching the key into memory at runtime. See [setup guide](skills/audio-briefing/references/setup.md).
 

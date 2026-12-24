@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- Audio briefings now limit lookahead to splits inside a paragraph, remove detached sounds, measure pauses and balance the complete track. Every join and chapter time is checked in the encoded MP3. Uncertain edits stop for review, and `--cache-only` rechecks saved audio without spending credits.
+
 ## 1.20.0 (2026-12-24)
 
 - Build tickets submits independent final checks together on committed code and collects every result. Proven isolation stays with a light check if it moves to heavy. Any needed extra opinion now comes before final checks.

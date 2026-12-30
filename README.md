@@ -1,6 +1,6 @@
 # rafpot skills
 
-Twelve agent skills I use every day. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, turn reviews or plans into conversational ElevenLabs audio briefings, set and reload which model does each job, list the package's skills, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
+Thirteen agent skills I use in my work. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, find YouTube stories in real projects, turn reviews or plans into conversational ElevenLabs audio briefings, set and reload which model does each job, list the package's skills, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
 
 [![Watch the 2-minute tour](docs/tour-thumbnail.png)](https://player.mediadelivery.net/play/826626/ecdbab97-d89a-428a-95d7-8e3bed6b0322)
 
@@ -16,6 +16,7 @@ Twelve agent skills I use every day. They plan big work, build planned tickets w
 | Have several models research the same question, and get one merged answer | **research-panel** | `/research-panel <question>` | [▶ 2:13](https://player.mediadelivery.net/play/826626/0d79fdbf-3956-43a2-8a65-028e9cc9cec0) |
 | Review designs and flows drawn in Paper | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
 | See how far along the work is | **progress-report** | `/progress-report` | [▶ 1:41](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a) |
+| Find a YouTube story in what I worked on this week | **youtube-stories** | `/youtube-stories` | |
 | Turn a review, investigation or plan into a spoken MP3 briefing | **audio-briefing** | ask for an audio briefing, or `/audio-briefing` | |
 | Choose models, reasoning and limits in your browser | **rafpot-preferences** | `/rafpot-preferences` | [▶ Model roles · 2:25](https://player.mediadelivery.net/play/826626/c6fcf5b1-c318-4f77-897e-69dd369dd065) |
 | Pick up changed preferences or updated skills in a running thread | **rafpot-reload** | say you changed preferences or updated skills, or `/rafpot-reload` | |
@@ -226,6 +227,18 @@ Review a single Paper screen, choose alternatives or walk an entire journey in t
 **Use it when** a build or a map has been running for a while and you want the picture at a glance.
 
 **Start:** `/progress-report`, or `/progress-report kinds` to split the bar by kind of ticket. It works for build-tickets runs and for wayfinder maps.
+
+### youtube-stories
+
+**Manual only.** Start a review with `/youtube-stories` or select `$youtube-stories` in Codex. You can follow up in the same conversation. The skill disables automatic invocation in hosts that support it and checks for an explicit user request before gathering material in any host.
+
+Run `/youtube-stories` to look back over seven local calendar days of development conversations across T3 projects. It traces decisions, surprises and changes of mind, then looks for public questions and similar videos. You get a short recommendation with a scene to show, audience evidence and private links back to the work. The first review also explains which stories it passed over, why, and which projects it only saw by title. If a missing outcome could change the lead, it asks about it and revisits the picks when you reply. A quiet week can come back empty.
+
+- `/youtube-stories just these threads` limits the review to the threads you attach.
+- `/youtube-stories this project since Monday` narrows the scope.
+- `/youtube-stories develop the second story` reconstructs the sequence and what to show.
+
+No channel setup is required. An optional local `YOUTUBE.md` in the working directory can describe your audience, tone and exclusions. The skill uses general descriptions for public research and keeps the report in chat by default. Outside T3, supply notes or project history. Audience checks need web access. Running the skill does not schedule future reviews or publish anything.
 
 ### audio-briefing: turn reviews and plans into spoken MP3 briefings
 

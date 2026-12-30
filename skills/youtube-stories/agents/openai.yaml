@@ -1,0 +1,6 @@
+interface:
+  display_name: "YouTube Stories"
+  short_description: "Find devlog stories in real work and check audience interest"
+  default_prompt: "Use $youtube-stories to find what is worth filming from my last seven days of T3 projects, check audience interest and explain which stories you passed over."
+policy:
+  allow_implicit_invocation: false

@@ -43,6 +43,7 @@ node scripts/check.mjs >/dev/null || { node scripts/check.mjs; exit 1; } # check
 node skills/build-tickets/test.mjs >/dev/null
 node skills/pick-design/test.mjs >/dev/null
 node skills/rafpot-preferences/test.mjs >/dev/null
+node --test skills/youtube-stories/scripts/test.mjs >/dev/null
 node --test skills/audio-briefing/scripts/test.mjs >/dev/null
 
 node -e '

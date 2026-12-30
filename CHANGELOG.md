@@ -4,6 +4,9 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- Added `youtube-stories`, a manually invoked skill that finds video ideas in recent T3 Code projects or supplied work, checks public audience interest and traces each recommendation back to its sources. It works without a channel profile and accepts an optional local `YOUTUBE.md` brief.
+- The first story review also explains which stories were set aside, separates unread projects from evaluated ideas and asks about missing outcomes that could change the recommendation.
+
 ## 1.22.0 (2026-12-24)
 
 - Build tickets now shares one check plan across builders and the orchestrator. Where the project allows, deep lint runs once per merged batch and the batch helper requires a passing result on the exact commit.

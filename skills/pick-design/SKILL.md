@@ -13,7 +13,7 @@ A deck is one review session. Mix any of these in it.
 
 - **Review one design.** Use a single option. Never invent or duplicate a second option just to show a frame.
 - **Compare alternatives.** Draw 2–4 real alternatives on the same base. Give each a short, distinct label and a one-line trade-off in `cost`. The sidebar uses the label to identify the selection. Clicking a design or pressing its number previews it. **Select** and **Deselect** (`A`) change the saved choice. When you have a recommendation, mark one option `recommended: true` and give its reasoning in `rationale`. Keep recommendations out of titles, context, labels and chat so the user can reveal them on demand.
-- **Walk a flow.** Arrange every screen and state in one viewing order. **Next** and **Back** move one row at a time through the sidebar. Keep related states together and use short section headings when the scenario changes. Use one option per step unless the user needs to choose between designs for that step.
+- **Walk a flow.** Arrange every screen and state in one viewing order. **Next** and **Back** follow the visible sidebar rows. Keep related states together and use short section headings when the scenario changes. Use one option per step unless the user needs to choose between designs for that step.
 
 Ask purely nonvisual questions directly in chat.
 
@@ -61,8 +61,15 @@ Use Paper's `export` tool in one call for the artboards (`type: "image"`, `nodes
 - Give each screen a unique stable string ID and each option a unique ID within the screen. Image paths are relative to the deck or absolute. `scale` defaults to 1.
 - Write `questions` in sidebar order. Repeat the same optional `section` string on consecutive screens to show one heading above them. Omit it for an ungrouped screen. The example runs delivery → pay → declined → done.
 - Existing decks with `branches` open in their original sidebar order automatically. When making a new revision of one, preserve that order and the screen IDs, and use `section` for the group labels.
-- **Revisions** get a new deck filename and new PNGs. Keep the whole flow and the same logical IDs. Put `"previous": { "image": "shots/pay-old.png", "scale": 2 }` on each changed option and `"previousFeedback": ["Keep the total visible above Pay."]` on its screen. Include earlier comments and requests with their scope. The previous frame enables **Original**, **Updated** and **Compare** for that alternative. If several alternatives revise one original, reference the same previous image on each. Use `"changed": true` for a new step with no previous image. Keep settled steps as single frames. A new review opens at the first update.
 - See `example/flow.json` for a working mixed review and `example/deck.json` for a comparison-only deck.
+
+### Link revisions
+
+For each new round, write a **new deck filename** and set `"previousRound": "round-1.json"` beside `title` in the new deck. Point to the last submitted **deck**, relative to the new deck. Preserve its matching `round-1.answers.json` and original images. Never use a draft as the previous round. Keep the whole journey in order and reuse the same IDs for the same screens and options.
+
+- Reuse unchanged PNGs at their original scale. Keep a settled comparison as its single winning frame or retain the original alternatives. Pick Design carries over confirmed choices and approvals, including a single frame approved without a comment or pick. New alternatives, changed frames, flags and open decisions stay in **To review**. Use `"changed": true` to ask for another decision even when the image is identical.
+- Export changed frames to new paths. The viewer checks image bytes and scale, labels changes since approval and supplies **Original**, **Updated** and **Compare** when the original is available. Earlier feedback and pins keep their scope in read-only history. Avoid copying them into new comments.
+- If no prior submission exists, manual `"previous": { "image": "shots/pay-old.png", "scale": 2 }` on an option and `"previousFeedback": ["Keep the total visible above Pay."]` on a screen still work. Mark a new step `"changed": true` in these unlinked decks. Manual references alone never grant approval.
 
 ## 3. Launch the review and wait
 
@@ -80,7 +87,7 @@ Answers and unfinished feedback autosave to `<round>.answers.json`. On timeout o
 
 **Every submitted comment, note and pin requires action, even on an approved screen or in an approved session.** The **Request a change** checkbox is optional. Read both `kind: "comment"` and `kind: "request"` in full. Never ask the user to retag or repeat feedback.
 
-1. Read every `answers[].feedback[]`, every nonempty legacy `answers[].note` and all of `review.feedback[]`. Check earlier submissions and `previousFeedback` for unresolved items. Preserve the original text and scope across rounds. Avoid redoing work already verified.
+1. Read every `answers[].feedback[]`, every nonempty legacy `answers[].note` and all of `review.feedback[]`. Check `history[]`, earlier submissions and `previousFeedback` for unresolved items. Preserve the original text and scope across rounds. Avoid redoing work already verified.
 2. Match each item to its flow, screen, transition (source screen to `to`), alternative (`optionId`) or pin (`point`). Match `artboardId` when present. Multiply normalized `x` and `y` by the Paper frame's width and height from the top left. Keep feedback on an unselected alternative attached to that design. Explain its resolution without silently applying it to the winner.
 3. Answer questions, address concerns in the design, and draw requested interactions, alternatives and flows in Paper. A request to **see** an interaction requires a drawing. Verify each change, tell the user what was resolved and identify any remaining blocker.
 
@@ -94,6 +101,6 @@ Answers and unfinished feedback autosave to `<round>.answers.json`. On timeout o
 
 For **every** outcome, present new choices and previously unseen interactions or flows in Pick Design. Include settled screens as single frames for continuity. For example, “I need to see how this is edited” on an approved supplier screen means draw the edit, save and return steps and show them in Pick Design. Keep the approved supplier screen.
 
-Match each answer to its screen by `id`. Use `pick`, `decision`, `seen` and `flagged` to track choices and open decisions. A single frame can be approved with `pick: null`. A rejected comparison has no winner. Carry unresolved choices and flags forward. Approval of unseen screens in the submitted deck requires `review.acknowledgeUnseen` and covers only those frames.
+Match each answer to its screen by `id`. Use `pick`, `decision`, `seen` and `flagged` to track choices and open decisions. A single frame can be approved with `pick: null`. A rejected comparison has no winner. A `carried: true` approval covers the same frame even if it hasn't been opened again. Other unseen frames need `review.acknowledgeUnseen` for approval.
 
 When `review` is absent, use the legacy convention of pick = winner, pick plus note = adjust winner, note alone = redraw, neither = unanswered. The same feedback rules apply.

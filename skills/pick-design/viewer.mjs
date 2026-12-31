@@ -52,6 +52,14 @@ const qNow = () => graph.byId.get(review.currentId);
 const answer = () => answers.get(review.currentId);
 const option = () => qNow().options[index];
 const edge = () => graph.edges.get(review.currentId);
+// Keep the full graph for jumps, numbering in search and transition feedback.
+const visibleOrder = () => reviewOrder(graph, answers, !deck.linked || review.fullFlow);
+function navigation() {
+  const ids = visibleOrder();
+  const i = ids.indexOf(review.currentId);
+  return { number: i + 1, total: ids.length, back: ids[i - 1], next: ids[i + 1] };
+}
+const hasHistory = (q) => q.previousFeedback.length || q.history?.length || deck.flowHistory?.length;
 const isMac = /mac|iphone|ipad/i.test(navigator.platform);
 const sendKey = isMac ? '⌘ ↵' : 'Ctrl ↵';
 const narrow = matchMedia('(max-width: 920px)');
@@ -175,11 +183,19 @@ function stateOf(a, showLabel = true) {
   if (changes(a) && a.decision !== 'approve-with-changes') return ['Changes requested', 'warn', 'edit'];
   if (a.decision === 'approve-with-changes') return ['With changes', 'good', 'check'];
   const q = graph.byId.get(a.id);
+  if (a.carried) {
+    const winner = q.options.find((o) => o.id === a.pick);
+    return ['Approved earlier' + (winner && showLabel ? ' · ' + winner.label : ''), 'good', 'check'];
+  }
   if (a.pick && q.options.length > 1) {
     const label = q.options.find((o) => o.id === a.pick).label;
     return [showLabel ? 'Selected · ' + label : 'Selected', 'good', 'check'];
   }
   if (a.decision === 'approved') return ['Approved', 'good', 'check'];
+  if (q.revision === 'approved') return ['Approval removed', 'warn', ''];
+  if (q.revision === 'changed') return ['Changed since approval', 'warn', 'history'];
+  if (q.revision === 'new') return ['New screen', '', ''];
+  if (q.revision === 'open') return ['Still open', '', ''];
   return [!a.seen ? 'Unseen' : q.options.length > 1 ? 'No selection' : 'Viewed', '', ''];
 }
 function thumbUrl(q, a) {
@@ -230,23 +246,37 @@ function updateStep(step, id) {
   status.innerHTML =
     icon(symbol) + '<span class="step-status" title="' + esc(state) + '">' +
     esc(state === 'Changes requested' ? 'Changes' : state) + '</span>' +
-    (q.changed ? '<span title="Updated" aria-label="Updated">' + icon('history') + '</span>' : '') +
+    (q.changed && symbol !== 'history' && q.revision !== 'new' ? '<span title="Updated" aria-label="Updated">' + icon('history') + '</span>' : '') +
     (count ? `<span class="note-count" aria-label="${count} feedback items">${icon('note')}${count}</span>` : '');
 }
 function renderRail() {
   const rail = $('rail');
   rail.hidden = !railVisible();
   if (rail.hidden) return;
-  // A deck is immutable for the session. Keep its thumbnail nodes and scroll position.
+  // Keep thumbnail nodes and scroll position even when switching lists.
   if (!$('steps')) {
     rail.innerHTML = `
       <div class="row section"><span class="eyebrow">Screens · ${graph.order.length}</span>
       ${ib('jump', 'Jump to screen', 'search', 'G')}${ib('rail', 'Close screens', 'close', 'Esc')}</div>
+      ${deck.linked ? '<div id="filters" role="group" aria-label="Screen list"></div>' : ''}
       <div id="steps" class="scroll">${graph.order.map(railStep).join('')}</div>
       <div class="rail-foot"></div>`;
   }
   rail.querySelector('[data-do="rail"]').hidden = !narrow.matches;
   const steps = $('steps').querySelectorAll('.step');
+  if (deck.linked) {
+    const pending = new Set(reviewOrder(graph, answers, false));
+    const count = pending.size;
+    $('filters').innerHTML =
+      btn('focusReview', 'To review · ' + count, '', '', '', 'aria-pressed="' + !review.fullFlow + '"' + (count ? '' : ' disabled')) +
+      btn('fullFlow', 'All · ' + graph.order.length, '', '', '', 'aria-pressed="' + review.fullFlow + '"');
+    steps.forEach((step, i) => { step.hidden = !review.fullFlow && !pending.has(graph.order[i]); });
+    for (const heading of $('steps').querySelectorAll('.screen-section, .section-break')) {
+      let row = heading.nextElementSibling;
+      while (row?.matches('.step[hidden]')) row = row.nextElementSibling;
+      heading.hidden = !row?.matches('.step');
+    }
+  }
   steps.forEach((step, i) => updateStep(step, graph.order[i]));
   const current = steps[edge().number - 1];
   if (!current.hasAttribute('aria-current')) {
@@ -291,11 +321,14 @@ function versionControls() {
 function renderHeading() {
   const q = qNow();
   const count = q.options.length;
+  const revision = answer().carried ? '<span class="good">Approved earlier</span>' :
+    q.revision === 'changed' ? '<span class="warn">Changed since approval</span>' :
+    q.revision === 'new' ? '<span class="muted">New screen</span>' : '';
   $('heading').innerHTML = `
     <div class="heading-copy"><div class="row wrap"><h1>${esc(q.title)}</h1>
       ${count > 1 ? '<span class="alternative-count">' + count + ' alternatives</span>' : ''}
-      ${q.changed && q.options.some((o) => !o.previous)
-        ? `<span class="muted" ${option().previous ? 'inert' : ''}>Updated</span>` : ''}</div>
+      ${revision || (q.changed && q.options.some((o) => !o.previous)
+        ? `<span class="muted" ${option().previous ? 'inert' : ''}>Updated</span>` : '')}</div>
       ${q.context ? '<p class="context">' + esc(q.context) + '</p>' : ''}
     </div><div class="row tools">
     ${versionControls()}
@@ -360,10 +393,10 @@ function renderOptions() {
 function renderActions() {
   const q = qNow(),
     a = answer(),
-    route = edge(),
+    route = navigation(),
     o = option();
   const counter = `<button type="button" data-do="counter" class="count" title="Jump to screen (G)"
-    aria-label="Screen ${route.number} of ${graph.order.length}, jump to screen">${route.number} / ${graph.order.length}${icon('down')}</button>`;
+    aria-label="Screen ${route.number} of ${route.total}, jump to screen">${deck.linked && !review.fullFlow ? '<span>To review</span> ' : ''}${route.number} / ${route.total}${icon('down')}</button>`;
   const count = a.feedback.length + review.feedback.length + (a.note ? 1 : 0);
   const multi = q.options.length > 1;
   if (version === 'before') {
@@ -382,7 +415,7 @@ function renderActions() {
     ${!multi || (a.pick && changes(a)) ? btn('approve', approved ? 'Undo approval' : changes(a) ? 'Approve changes' : 'Approve', 'check', multi ? '' : 'A', approved ? 'on good' : 'outline') : ''}
     ${btn('revise', revising ? 'Undo ' + (multi ? 'rejection' : 'revision') : multi ? 'Reject all' : 'Request changes', multi ? 'close' : 'edit', 'X', revising ? 'on warn' : '')}
     ${divider}${btn('pin', pin ? 'Cancel pin' : 'Pin', 'pin', 'P', pin ? 'on' : '')}
-    ${btn('notes', 'Feedback' + (count ? ' · ' + count : q.previousFeedback.length ? ' · Previous' : ''), 'note', 'C', notesOpen ? 'on' : '', 'aria-controls="notes" aria-expanded="' + notesOpen + '"')}
+    ${btn('notes', 'Feedback' + (count ? ' · ' + count : hasHistory(q) ? ' · Previous' : ''), 'note', 'C', notesOpen ? 'on' : '', 'aria-controls="notes" aria-expanded="' + notesOpen + '"')}
     ${ib('flag', a.flagged ? 'Remove flag' : 'Flag for later', 'flag', 'L', a.flagged)}
     ${rec ? ib('recommend', reveal ? 'Hide recommendation' : 'Reveal recommendation', 'star', 'M', reveal) : ''}
     ${q.options.some((opt) => opt.link)
@@ -523,6 +556,10 @@ function renderCanvas() {
       )
       .join('');
     const draft = review.draft;
+    const earlier = activePin?.scope === 'point' && priorPinTarget(activePin);
+    const priorMarker = earlier && earlier.index === i && earlier.before === before
+      ? `<span class="pin selected earlier" style="left:${activePin.x * 100}%;top:${activePin.y * 100}%"
+          title="${esc(activePin.text)}">${icon('pin')}</span>` : '';
     const editingPin = !before && draft?.scope === 'point' && draft.optionId === o.id &&
       !points.some((f) => f.id === draft.id);
     const caption = version !== 'current'
@@ -535,7 +572,7 @@ function renderCanvas() {
         : '';
     tile.innerHTML = `${caption}
       <div class="viewport" tabindex="0" role="region" aria-label="${esc(title)}">
-        <div class="frame"><img alt="${esc(o.label + (before ? ' (previous)' : ''))}" draggable="false">${pins}
+        <div class="frame"><img alt="${esc(o.label + (before ? ' (previous)' : ''))}" draggable="false">${pins}${priorMarker}
           ${editingPin ? `<span class="cursor" style="left:${draft.x * 100}%;top:${draft.y * 100}%">${icon('target')}</span>` : ''}
           ${pin && i === index && !before ? '<span class="cursor">' + icon('target') + '</span>' : ''}
         </div>
@@ -691,6 +728,7 @@ function go(id) {
   if (!id || !graph.byId.has(id)) return;
   if (review.draft) return resumeDraft();
   const a = answers.get(id);
+  if (deck.linked && !visibleOrder().includes(id)) review.fullFlow = true;
   index = startingOption(graph.byId.get(id), a);
   review.currentId = id;
   activePin = null;
@@ -705,6 +743,20 @@ function go(id) {
   draw('main');
   $('announce').textContent = qNow().title;
   persist();
+}
+function setFullFlow(full) {
+  if (!deck.linked) return;
+  const pending = reviewOrder(graph, answers, false);
+  if (!full && !pending.length) return;
+  review.fullFlow = full;
+  if (!full && !pending.includes(review.currentId)) go(pending[0]);
+  else {
+    renderRail();
+    renderActions();
+    restore(full ? 'fullFlow' : 'focusReview');
+    persist();
+  }
+  $('announce').textContent = full ? 'Showing all screens' : 'Showing screens to review';
 }
 function cycle(ids, delta = 1) {
   if (!ids.length) return;
@@ -722,6 +774,7 @@ function preview(i) {
 function toggleSelection(i) {
   if (!qNow().options[i] || qNow().options.length === 1 || pin || version === 'before') return;
   const a = answer();
+  delete a.carried;
   index = i;
   a.pick = a.pick === option().id ? null : option().id;
   a.decision = a.pick && !changes(a) ? 'approved' : 'pending';
@@ -737,6 +790,7 @@ function approve() {
   }
   const a = answer();
   if (qNow().options.length > 1 && (!a.pick || !changes(a))) return;
+  delete a.carried;
   a.decision = a.decision.startsWith('approve')
     ? 'pending'
     : changes(a)
@@ -825,6 +879,27 @@ function noteCards(list, flow = false) {
       <p>${esc(f.text)}</p>${actions}</div>`;
   }).join('');
 }
+// Only locate old pins on their exact source frame. A removed alternative's
+// feedback stays readable even if there is no longer a frame to put it on.
+function priorPinTarget(f) {
+  if (f.scope !== 'point' || !f.frameId || ![f.x, f.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) return;
+  const opts = qNow().options;
+  for (const [index, o] of opts.entries()) {
+    if (f.optionId !== o.id && !(opts.length === 1 && f.onWinner)) continue;
+    if (f.frameId === o.frameId) return { index, before: false };
+    if (f.frameId === o.previous?.frameId) return { index, before: true };
+  }
+}
+function earlierCard(f, i) {
+  const scope = f.scope === 'transition' ? 'To ' + (f.toTitle || f.to) :
+    f.scope === 'point' ? 'Pin · ' + f.optionLabel + ' · ' + pinLocation(f) :
+    f.scope === 'option' ? f.optionLabel : scopeLabel(f);
+  return `<div class="note${activePin === f ? ' selected' : ''}">
+    <strong>Earlier ${kindLabel(f).toLowerCase()} · ${esc(scope)}</strong>
+    <p>${esc(f.text)}</p>
+    ${!review.draft && priorPinTarget(f) ? btn('priorPin:' + i, 'Show earlier pin', 'pin') : ''}
+  </div>`;
+}
 function renderNotes() {
   const panel = $('notes'),
     f = review.draft,
@@ -845,7 +920,8 @@ function renderNotes() {
       (f ? '' : btn('oldNote', 'Edit')) +
       '</div>'
     : '';
-  const cards = old + legacy + noteCards(a.feedback) + noteCards(review.feedback, true);
+  const cards = legacy + noteCards(a.feedback) + noteCards(review.feedback, true) + old +
+    (q.history || []).map(earlierCard).join('') + (deck.flowHistory || []).map(earlierCard).join('');
   const empty = f ? '' : `<p class="empty">${icon('note')}No feedback on this screen yet.</p>`;
   body.innerHTML = `<div class="section row"><h2>Feedback</h2>${ib('closeNotes', f ? 'Save and close feedback' : 'Close feedback', 'close', 'Esc')}</div>
     <div class="scroll">${cards || empty}</div>
@@ -974,6 +1050,7 @@ function finishDraft(save, close = false) {
   if (save && !f.text.trim()) return resumeDraft();
   if (f.revision) {
     if (save) {
+      delete answer().carried;
       answer().pick = null;
       answer().decision = qNow().options.length > 1 ? 'rejected' : 'pending';
     }
@@ -991,8 +1068,10 @@ function finishDraft(save, close = false) {
     }
     if (f.id === 'legacy') a.note = '';
     if (!changes(a) && a.decision === 'approve-with-changes') a.decision = 'approved';
-    if (item.scope !== 'flow' && item.kind === 'request' && a.decision.startsWith('approve'))
+    if (item.scope !== 'flow' && item.kind === 'request' && a.decision.startsWith('approve')) {
+      delete a.carried;
       a.decision = 'pending';
+    }
     $('announce').textContent = kindLabel(item) + ' saved';
   }
   delete review.draft;
@@ -1093,7 +1172,14 @@ function openSummary() {
 function renderSummary() {
   const items = graph.order.map((id) => answers.get(id));
   const pending = approvalIssues(items, graph);
-  const unseen = items.filter((a) => !a.seen);
+  const unseen = items.filter(needsViewing);
+  const carried = items.filter((a) => a.carried).length;
+  const viewed = items.length - carried - unseen.length;
+  const progress = [
+    carried && carried + ' approved earlier',
+    carried < items.length && viewed + ' of ' + (items.length - carried) + ' screens viewed',
+    items.filter((a) => a.flagged).length + ' flagged',
+  ].filter(Boolean).join(' · ');
   const requests = items.some(changes) || review.feedback.some((f) => f.kind === 'request');
   const approval = requests ? 'approve-with-changes' : 'approved';
   const lines = items
@@ -1116,7 +1202,7 @@ function renderSummary() {
     : '';
   $('summary').innerHTML = `<div class="report">
     <div class="row wrap report-header">
-      <div class="grow"><h1>Review summary</h1><p class="muted">${items.length - unseen.length} of ${items.length} screens viewed · ${items.filter((a) => a.flagged).length} flagged</p></div>
+      <div class="grow"><h1>Review summary</h1><p class="muted">${progress}</p></div>
       ${jumpToFirst(pending, 'Needs attention')}${jumpToFirst(unseen, 'Unseen')}
     </div>
     <div class="box list">${lines}</div>
@@ -1155,7 +1241,8 @@ const shortcuts = [
   [
     'Navigate',
     [
-      ['←  →', 'Previous / next screen in sidebar order'],
+      ['←  →', 'Previous / next visible screen'],
+      ['U', 'Switch between To review and All in a linked round'],
       ['G', 'Jump by screen, section or number'],
       ['T', 'Toggle screen list'],
       ['L / J', 'Flag / next flagged'],
@@ -1230,7 +1317,7 @@ function jump() {
     );
   });
   modal(
-    'Jump to screen',
+    deck.linked ? 'Jump to screen · All' : 'Jump to screen',
     '<input type="search" id="query" name="query" aria-label="Screen, section or number" placeholder="Find a screen, section or number…"><div class="menu" id="results"></div>'
   );
   const query = $('query');
@@ -1346,12 +1433,18 @@ function doAction(action) {
     case 'go':
       go(graph.order[i]);
       break;
+    case 'focusReview':
+    case 'fullFlow':
+      setFullFlow(cmd === 'fullFlow');
+      break;
     case 'prev':
-      go(edge().back);
+      go(navigation().back);
       break;
-    case 'next':
-      edge().next ? go(edge().next) : openSummary();
+    case 'next': {
+      const next = navigation().next;
+      next ? go(next) : openSummary();
       break;
+    }
     case 'changed':
       cycle(changedIds);
       break;
@@ -1387,6 +1480,7 @@ function doAction(action) {
       break;
     case 'flag':
       a.flagged = !a.flagged;
+      if (a.carried && !a.flagged) review.fullFlow = true;
       draw();
       persist();
       break;
@@ -1459,6 +1553,15 @@ function doAction(action) {
     case 'locate':
       showPin(i, cmd === 'locate');
       break;
+    case 'priorPin': {
+      activePin = q.history[i];
+      const target = priorPinTarget(activePin);
+      index = target.index;
+      version = target.before ? 'before' : 'current';
+      if (narrow.matches) notesOpen = false;
+      draw(notesOpen ? action : 'main');
+      break;
+    }
     case 'place':
       placePin();
       break;
@@ -1472,7 +1575,7 @@ function doAction(action) {
     case 'notes':
       if (notesOpen) return closeNotes();
       if (document.body.classList.contains('clean')) clean(false);
-      if (!a.feedback.length && !a.note && !q.previousFeedback.length && !review.feedback.length)
+      if (!a.feedback.length && !a.note && !hasHistory(q) && !review.feedback.length)
         return startDraft('comment');
       lastFocus = remember();
       notesOpen = true;
@@ -1619,6 +1722,7 @@ document.addEventListener('keydown', (e) => {
         enter: 'next',
         t: 'rail',
         g: 'jump',
+        u: review.fullFlow ? 'focusReview' : 'fullFlow',
         l: 'flag',
         j: 'flagged',
         ',': 'earlier',
@@ -1674,6 +1778,7 @@ async function init() {
   settings = { sidebar: true, layout: 'auto', sync: true, ...data.layout };
   const hash = /^#q=(\d+)$/.exec(location.hash);
   if (hash && !review.draft) review.currentId = graph.order[Number(hash[1]) - 1] || review.currentId;
+  if (deck.linked) review.fullFlow = !!review.fullFlow || !visibleOrder().includes(review.currentId);
   index = startingOption(qNow(), answer());
   draw('main');
   if (review.draft) resumeDraft();

@@ -22,13 +22,23 @@ The viewer serves only the review on a token-protected localhost URL. It saves p
 | `--browser` | Always use the default browser |
 | `--no-open` | Print the address to stderr without opening a window |
 | `--port <n>` | Use a particular localhost port |
-| `--fresh` | Start over, replacing saved progress on the next save |
+| `--fresh` | Start this round over, restoring any linked approvals and replacing current progress on the next save |
+
+## Review a revision
+
+In the new deck, add `"previousRound": "round-1.json"` alongside `title`. The path is relative to the new deck. Keep the earlier deck, its submitted answers and its original exports together. Keep the same screen IDs across rounds. The viewer checks the actual images and scale. It can recognize a winning design even when the next round shows only that option.
+
+**To review** opens on the first new, changed or unresolved screen. **All** shows the full journey, including screens marked **Approved earlier**. Press **U** to switch lists. To revisit a decision, choose **Undo approval** or **Deselect**. Reopening this round restores your progress, including decisions you cleared. If every screen is already approved, the viewer opens **All**.
+
+Even a small visual edit brings a screen back into review with **Changed since approval**. Press **D** to compare versions. **Feedback** includes read-only earlier notes and pins. A pin can be located on its original image when available. Earlier comments stay attached to their original options and transitions.
+
+Pick Design records image fingerprints in new answers files. Older submissions rely on the original, unmodified exports. Use a new filename for each revised image. If the earlier deck has only a draft, finish that round first or open an unlinked deck.
 
 ## Controls
 
 Use **Tab** and **Shift Tab** to focus controls and **Enter** or **Space** to activate them. The viewer leaves text editing and selection keys alone. Press **?** for the shortcut list.
 
-**Next** moves down one sidebar row and **Back** moves up one. Section headings group related screens. Click the counter to jump to a screen. The last screen leads to the summary, where **Unseen** and **Needs attention** jump to the first screen in each group. Older decks keep their original sidebar order and saved feedback automatically.
+**Next** moves down one visible sidebar row and **Back** moves up one. Section headings group related screens. Click the counter to jump anywhere in the full flow. The last visible screen leads to the summary, where **Unseen** and **Needs attention** jump to the first screen in each group. Older decks keep their original sidebar order and saved feedback automatically.
 
 **Alternatives.** The heading shows how many designs you can choose from. Automatic layout puts them side by side when space allows. Click an image or its name to preview it, then **Show all** to return. Previewing leaves your choice and saved layout alone. **Select** saves your choice by name in the sidebar. **Deselect** clears it and keeps your feedback. On a single design, use **Approve** or **Undo approval**.
 
@@ -37,6 +47,7 @@ Use **Tab** and **Shift Tab** to focus controls and **Enter** or **Space** to ac
 | Keys | Action |
 |---|---|
 | ← → | Previous or next screen in sidebar order, even during zoom and comparisons |
+| U | Switch between **To review** and **All** in a linked round |
 | T / G | Toggle thumbnails or jump by title, section or number. Use ↑ ↓ and Enter to choose a result |
 | L / J | Flag a screen or visit the next flagged screen |
 | 1–9 / [ ] | Preview an alternative by number or move between previews |

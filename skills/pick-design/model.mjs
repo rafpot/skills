@@ -70,6 +70,16 @@ export function changes(a) {
   return !!a.note.trim() || a.feedback.some((f) => f.kind === 'request');
 }
 
+// A carried decision covers this exact frame. It doesn't mean it was opened again.
+export function needsViewing(a) {
+  return !a.seen && !a.carried;
+}
+
+export function reviewOrder(graph, answers, fullFlow) {
+  if (fullFlow) return graph.order;
+  return graph.order.filter((id) => !answers.get(id).carried || answers.get(id).flagged);
+}
+
 export function approvalIssues(answers, graph) {
   return answers.filter(
     (a) =>
@@ -148,7 +158,7 @@ export function validateReview(payload, graph, final = false) {
       !a.decision.startsWith('approve') || q.options.length === 1 || a.pick,
       'Pick an option before approving.'
     );
-    return {
+    const clean = {
       id: q.id,
       pick: a.pick,
       note: a.note,
@@ -157,11 +167,18 @@ export function validateReview(payload, graph, final = false) {
       decision: a.decision,
       feedback: a.feedback.map((f) => feedbackItem(f, q, graph)),
     };
+    if (a.carried) {
+      check(q.revision === 'approved' && q.previousPick === a.pick &&
+        a.decision === 'approved' && !changes(clean), 'Invalid previous approval.');
+      clean.carried = true;
+    }
+    return clean;
   });
   const meta = {
     currentId: review.currentId,
     feedback: review.feedback.map((f) => feedbackItem(f, null, graph)),
   };
+  if (typeof review.fullFlow === 'boolean') meta.fullFlow = review.fullFlow;
   if (review.draft) {
     check(!final, 'Finish editing your feedback first.');
     const q = graph.byId.get(review.draft.screenId);
@@ -185,13 +202,13 @@ export function validateReview(payload, graph, final = false) {
         'Resolve flags, revision requests and missing picks before approving.'
       );
       check(
-        acknowledgeUnseen === true || cleaned.every((a) => a.seen),
+        acknowledgeUnseen === true || !cleaned.some(needsViewing),
         'Confirm approval of unseen screens.'
       );
       const requests = cleaned.some(changes) || meta.feedback.some((f) => f.kind === 'request');
       check(!requests || outcome === 'approve-with-changes', 'Confirm approval with changes.');
       for (const a of cleaned) a.decision = changes(a) ? 'approve-with-changes' : 'approved';
-      meta.acknowledgeUnseen = cleaned.some((a) => !a.seen);
+      meta.acknowledgeUnseen = cleaned.some(needsViewing);
     }
     meta.outcome = outcome;
   }

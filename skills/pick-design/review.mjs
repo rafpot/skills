@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { routes, validateReview } from './model.mjs';
+import { reviewOrder, routes, validateReview } from './model.mjs';
+import { frameSnapshot, linkRound, sameFrames } from './rounds.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -134,7 +135,11 @@ function validateLink(rawLink, ctx) {
   return parsed.toString();
 }
 
-function loadAndValidateDeck(deckPathArg) {
+function digest(bytes) {
+  return crypto.createHash('sha256').update(bytes).digest('hex');
+}
+
+function loadAndValidateDeck(deckPathArg, source = false) {
   const deckAbsPath = path.resolve(deckPathArg);
   if (!fs.existsSync(deckAbsPath) || !fs.statSync(deckAbsPath).isFile()) {
     throw new Error(`Deck file not found: ${deckAbsPath}`);
@@ -162,6 +167,7 @@ function loadAndValidateDeck(deckPathArg) {
 
   const deckDir = path.dirname(deckAbsPath);
   const imageMap = new Map();
+  const digests = new Map();
   const seenQuestionIds = new Set();
   let imageCounter = 0;
 
@@ -247,13 +253,16 @@ function loadAndValidateDeck(deckPathArg) {
         const mimeType = MIME_TYPES[ext] ?? 'application/octet-stream';
         const imageKey = `img_${imageCounter++}${ext || ''}`;
         const dims = ext === '.png' ? readPngDimensions(resolvedImg) : null;
-        imageMap.set(imageKey, { absPath: resolvedImg, mimeType });
+        if (!digests.has(resolvedImg)) digests.set(resolvedImg, digest(fs.readFileSync(resolvedImg)));
+        const hash = digests.get(resolvedImg);
+        imageMap.set(imageKey, { absPath: resolvedImg, mimeType, hash, mtimeMs: stat.mtimeMs });
 
         const scale = frame.scale ?? 1;
         if (!Number.isFinite(scale) || scale <= 0)
           throw new Error(where + ' needs a positive numeric scale.');
         return {
           imageKey,
+          frameId: scale + ':' + hash,
           scale,
           width: dims ? dims.width / scale : null,
           height: dims ? dims.height / scale : null,
@@ -273,7 +282,7 @@ function loadAndValidateDeck(deckPathArg) {
         ...image(opt, oCtx),
         artboardId: opt.artboardId,
         rationale: opt.rationale ?? '',
-        previous: opt.previous === undefined ? null : image(opt.previous, oCtx + '.previous'),
+        previous: source || opt.previous === undefined ? null : image(opt.previous, oCtx + '.previous'),
       };
     });
 
@@ -284,18 +293,15 @@ function loadAndValidateDeck(deckPathArg) {
       options,
       section: q.section?.trim() ?? '',
       branches: q.branches,
-      changed: !!q.changed || options.some((o) => o.previous),
+      changed: !!q.changed || (raw.previousRound === undefined && options.some((o) => o.previous)),
       previousFeedback: q.previousFeedback ?? [],
     };
   });
-  const graph = routes(questions);
-
   const baseName = path.basename(deckAbsPath).replace(/\.json$/i, '');
   const answersPath = path.join(deckDir, `${baseName}.answers.json`);
 
-  return {
+  const loaded = {
     deckAbsPath,
-    graph,
     answersPath,
     deck: {
       title: raw.title,
@@ -304,6 +310,18 @@ function loadAndValidateDeck(deckPathArg) {
     },
     imageMap,
   };
+  if (!source && raw.previousRound !== undefined) {
+    if (typeof raw.previousRound !== 'string' || !raw.previousRound.trim())
+      throw new Error('previousRound must be the previous deck filename.');
+    try {
+      const previous = loadAndValidateDeck(path.resolve(deckDir, raw.previousRound), true);
+      loaded.seeds = linkRound(loaded, previous);
+    } catch (err) {
+      throw new Error('Cannot link previousRound: ' + err.message);
+    }
+  }
+  // Legacy section headings copy question fields, including the linked decision.
+  return { ...loaded, graph: routes(questions) };
 }
 
 function loadSavedAnswers(answersPath, deck, graph) {
@@ -320,9 +338,11 @@ function loadSavedAnswers(answersPath, deck, graph) {
   try {
     parsed = JSON.parse(fs.readFileSync(answersPath, 'utf8'));
   } catch (err) {
-    console.error(`Warning: could not parse existing ${answersPath} (${err.message}); starting fresh.`);
-    return { answersById, resumedCount: 0 };
+    throw new Error('Cannot safely resume saved answers. Use a new deck name or --fresh. ' + err.message);
   }
+
+  if (parsed?.frames && !sameFrames(parsed.frames, deck.questions))
+    throw new Error('Frames changed since this review was saved. Use a new deck name or --fresh.');
 
   if (parsed?.review) {
     try {
@@ -361,12 +381,14 @@ function loadSavedAnswers(answersPath, deck, graph) {
   return { answersById, resumedCount };
 }
 
-function buildAnswersDocument(deck, answersById, submittedAt, review) {
+function buildAnswersDocument({ deck, history }, answersById, submittedAt, review) {
   return {
     deck: deck.title,
     submittedAt: submittedAt?.replace(/\.\d{3}Z$/, 'Z') ?? null,
     answers: deck.questions.map((q) => answersById.get(q.id)),
     review,
+    frames: frameSnapshot(deck.questions),
+    history,
   };
 }
 
@@ -543,7 +565,13 @@ function main() {
   let answersById;
   let resumedCount = 0;
 
-  if (opts.fresh) {
+  // The current round owns its progress, including deliberate undo and untouched
+  // pending answers. Seed once, never merge the previous submission over a save.
+  if (loaded.seeds && (opts.fresh || !fs.existsSync(answersPath))) {
+    answersById = loaded.seeds;
+    const fullFlow = [...answersById.values()].every((a) => a.carried);
+    review = { currentId: reviewOrder(graph, answersById, fullFlow)[0], feedback: [], fullFlow };
+  } else if (opts.fresh) {
     answersById = new Map(deck.questions.map((q) => [q.id, { id: q.id, pick: null, note: '' }]));
   } else {
     let res;
@@ -591,7 +619,7 @@ function main() {
   function saveSnapshot(body, final) {
     const saved = validateReview(body, graph, final);
     const next = new Map(saved.answers.map((a) => [a.id, a]));
-    const doc = buildAnswersDocument(deck, next, final ? new Date().toISOString() : null, saved.review);
+    const doc = buildAnswersDocument(loaded, next, final ? new Date().toISOString() : null, saved.review);
     writeJsonAtomic(answersPath, doc);
     answersById = next;
     review = saved.review;
@@ -672,6 +700,7 @@ function main() {
       const img = imageMap.get(key);
       try {
         const data = fs.readFileSync(img.absPath);
+        if (digest(data) !== img.hash) return sendJson(res, 409, { error: 'Image changed during review.' });
         res.writeHead(200, {
           'Content-Type': img.mimeType,
           'Content-Length': data.length,
@@ -733,7 +762,7 @@ function main() {
         const body = await readJsonBody(req);
         if (submitted || review) return sendJson(res, 409, { error: 'Use the current review page.' });
         const updated = applyAnswerUpdate(body);
-        writeJsonAtomic(answersPath, buildAnswersDocument(deck, answersById, null));
+        writeJsonAtomic(answersPath, buildAnswersDocument(loaded, answersById, null));
         sendJson(res, 200, { ok: true, answer: updated });
       } catch (err) {
         sendJson(res, err.statusCode ?? 400, { error: err.message });
@@ -754,7 +783,7 @@ function main() {
           finalDoc = saveSnapshot(body, true);
         } else {
           if (Array.isArray(body?.answers)) for (const item of body.answers) applyAnswerUpdate(item);
-          finalDoc = buildAnswersDocument(deck, answersById, new Date().toISOString());
+          finalDoc = buildAnswersDocument(loaded, answersById, new Date().toISOString());
           writeJsonAtomic(answersPath, finalDoc);
         }
         submitted = true;

@@ -210,7 +210,7 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 <a id="pick-design-choose-between-drawn-options"></a>
 ### pick-design — review designs and flows
 
-Review a single Paper screen, choose alternatives or walk an entire journey in the same window. **Next** and the arrow keys move one screen at a time in sidebar order. Click an alternative to preview it. Use **Select** or **Deselect** to change your choice. Pin feedback to a frame or use **Compare** to see the original and updated design together. Press `?` for shortcuts.
+Review a single Paper screen, choose alternatives or walk an entire journey in the same window. **Next** and the arrow keys follow the visible sidebar rows. Linked rounds keep unchanged approvals and open on new, changed or unresolved screens. Press `U` for the full flow. Click an alternative to preview it. Use **Select** or **Deselect** to change your choice. Pin feedback to a frame or use **Compare** to see the original and updated design together. Press `?` for shortcuts.
 
 `design-in-paper` opens the viewer in the optional Mac window or your browser. **Every submitted comment and pin gets addressed, even when you approve.** The **Request a change** checkbox is optional. Approval keeps your choices settled. The agent answers questions, verifies straightforward edits and shows new design choices or flows in Pick Design.
 

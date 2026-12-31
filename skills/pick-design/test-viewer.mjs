@@ -3,6 +3,86 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { revisionFixture } from './test-rounds.mjs';
+
+async function testRevisions(browser, startServer, example) {
+  const file = revisionFixture(example);
+  fs.writeFileSync(path.join(example, 'layout.json'), JSON.stringify({ layout: 'auto', sidebar: true, sync: true }));
+  let session = await startServer(file, ['--fresh']);
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.setDefaultTimeout(5000);
+  const press = (key) => page.keyboard.press(key);
+  const click = (name) => page.locator('[data-do="' + name + '"]:visible').click();
+  const title = async (value) => {
+    await page.waitForSelector('#canvas:not([aria-busy]) .frame img');
+    assert.equal(await page.locator('#heading h1').textContent(), value);
+  };
+  const saved = () => page.waitForFunction(() => document.getElementById('save').textContent === 'Saved');
+  async function readNotes() {
+    await press('c');
+    await page.waitForSelector('#notes .note');
+    await page.locator('#notes').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    return page.locator('#notes').innerText();
+  }
+  try {
+    await page.goto(session.url);
+    await title('Address');
+    assert.deepEqual(await page.locator('.step:visible strong').allTextContents(), ['Address', 'Delivery']);
+    assert.match(await page.locator('#heading').innerText(), /Changed since approval/);
+    const notes = await readNotes();
+    assert.match(notes, /Spacing/);
+    assert.match(notes, /To Layout/);
+    assert.match(notes, /Whole journey/);
+    await click('priorPin:0');
+    await page.waitForSelector('#canvas:not([aria-busy]) .pin.earlier');
+    assert.ok(await page.locator('[data-do="version:before"][aria-pressed="true"]').isVisible());
+    await press('Escape');
+    await press('ArrowRight');
+    await title('Delivery');
+    await click('prev');
+    await title('Address');
+    await click('next');
+    await title('Delivery');
+    await press('ArrowRight');
+    await page.waitForSelector('#summary .report');
+    assert.match(await page.locator('#summary').innerText(), /4 approved earlier/);
+    assert.equal(await page.locator('#ack').count(), 0);
+    await press('Escape');
+    await press('u');
+    assert.equal(await page.locator('.step:visible').count(), 6);
+    await press('ArrowLeft');
+    await title('Layout');
+    assert.match(await page.locator('.step[aria-current]').innerText(), /Approved earlier · Grid/);
+    await click('select:1');
+    await click('go:0');
+    await title('Welcome');
+    assert.ok(await page.getByRole('button', { name: 'Undo approval' }).isVisible());
+    await press('a');
+    await saved();
+    session.child.kill();
+    await session.exitPromise;
+    session = await startServer(file);
+    await page.goto(session.url);
+    await title('Welcome');
+    assert.match(await page.locator('.step[aria-current]').innerText(), /Approval removed/);
+    assert.ok(await page.locator('[data-do="fullFlow"][aria-pressed="true"]').isVisible());
+    await click('go:5');
+    assert.match(await readNotes(), /Pin · List/);
+    assert.equal(await page.locator('[data-do^="priorPin:"]').count(), 0, 'A losing pin was moved to the winner');
+    await press('Escape');
+    await click('focusReview');
+    await title('Welcome');
+    assert.deepEqual(await page.locator('.step:visible strong').allTextContents(), ['Welcome', 'Address', 'Layout', 'Delivery']);
+    await press('r');
+    assert.ok(await page.locator('input[name=outcome]').first().isDisabled(), 'The winner was silently restored');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    session.child.kill();
+  }
+}
 
 async function testPreviewAlignment(browser, startServer, example) {
   const file = path.join(example, 'alignment.json');
@@ -383,6 +463,8 @@ export async function testViewer(startServer, example) {
   for (const engine of ['chromium', 'webkit']) {
     const browser = await playwright[engine].launch();
     try {
+      await testRevisions(browser, startServer, example);
+      console.log('Linked rounds and restart passed in ' + engine);
       await testNavigation(browser, startServer, example);
       console.log('Navigation and image continuity passed in ' + engine);
       await testFeedback(browser, startServer, example);

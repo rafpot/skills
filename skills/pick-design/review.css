@@ -92,6 +92,9 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 #workspace { display: flex; min-height: 0; flex: 1; position: relative; overflow: clip }
 #rail, #notes { display: flex; flex-direction: column; width: 222px; flex: none; background: var(--bg); z-index: 3 }
 #rail { border-right: 1px solid var(--line) }
+#filters { margin: 0 10px 8px; border-radius: 9px; padding: 3px; display: flex; gap: 2px; background: var(--soft) }
+#filters button { flex: auto; font-size: 12px; padding: 5px; min-height: 28px; border-radius: 6px; color: var(--muted) }
+#filters button[aria-pressed=true] { color: var(--ink); font-weight: 600; background: var(--bg); box-shadow: var(--shadow) }
 .section { padding: 15px 16px 10px; justify-content: space-between; min-height: 48px }
 .eyebrow { font-size: 11px; font-weight: 620; letter-spacing: .085em; color: var(--muted); text-transform: uppercase }
 .scroll { flex: 1; overflow: auto; overscroll-behavior: contain; min-height: 0; padding: 5px 10px 12px }
@@ -170,6 +173,7 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
   box-shadow: 0 0 0 1px #17192287, 0 1px 5px #0003;
 }
 .pin:hover:enabled { background: var(--primary); z-index: 1 }
+.pin.earlier { display: grid; place-items: center; pointer-events: none }
 .pin.request, .pin.request:hover:enabled { background: #ac5410; color: white; border-color: white }
 .pin.selected, .pin:hover:enabled {
   box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb,var(--accent) 20%,transparent);
@@ -303,6 +307,7 @@ dialog h3 { margin: 16px 0 9px }
   #actions kbd, #actions .divider { display: none }
 }
 @container (max-width: 700px) {
+  #actions .count span { display: none }
   #actions [data-do="notes"] span, #actions [data-do="revise"] span { display: none }
   #actions .navigation { gap: 4px }
   .choicebar .choice-label { display: none }

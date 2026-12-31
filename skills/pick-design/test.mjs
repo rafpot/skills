@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { freshAnswer, routes } from './model.mjs';
+import { testRounds } from './test-rounds.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -471,6 +472,8 @@ async function runTests() {
       session.child.kill();
     }
 
+    console.log('9. Testing submitted rounds, image identity, scoped history and deliberate undo...');
+    await testRounds(startServer, tmpExample);
     if (process.argv.includes('--ui')) {
       const { testViewer } = await import('./test-viewer.mjs');
       await testViewer(startServer, tmpExample);

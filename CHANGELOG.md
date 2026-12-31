@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- Pick Design can link a revision to a submitted deck with `previousRound`. Unchanged approvals and winners carry forward, including single screens approved without a note. Review new, changed and unresolved screens first, or press `U` to see the whole flow and undo a decision. Earlier feedback keeps its scope.
+
 ## 1.23.0 (2026-12-30)
 
 - Added `youtube-stories`, a manually invoked skill that finds video ideas in recent T3 Code projects or supplied work, checks public audience interest and traces each recommendation back to its sources. It works without a channel profile and accepts an optional local `YOUTUBE.md` brief.

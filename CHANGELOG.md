@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.24.0 (2026-12-31)
+
 - Pick Design can link a revision to a submitted deck with `previousRound`. Unchanged approvals and winners carry forward, including single screens approved without a note. Review new, changed and unresolved screens first, or press `U` to see the whole flow and undo a decision. Earlier feedback keeps its scope.
 
 ## 1.23.0 (2026-12-30)

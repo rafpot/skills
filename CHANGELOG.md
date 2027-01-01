@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.26.0 (2027-01-01)
+
 - Pick Design 2.1.0 for Mac runs a Blood review engine with native controls and direct image rendering. Existing decks, saved answers and the browser viewer still work.
 - On Apple Silicon with macOS 15 or later, `/rafpot-update` installs or updates Pick Design automatically. Direct plugin and skills.sh installs get it on the first compatible review. The installer checks the download, leaves open reviews alone and needs no compiler. The Mac app is ad-hoc signed and unnotarized. If it cannot install or launch, the review opens in the browser.
 - Animated PNGs gain synchronized playback, scrubbing in either direction, speed controls, replay and frame stepping. The Mac app keeps nearby alternatives ready and preserves playback position when switching views.

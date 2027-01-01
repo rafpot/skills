@@ -11,6 +11,7 @@ Print the table below verbatim. That is the entire reply—no intro, no extra li
 | **navigator** | `/navigator <idea \| map>` | Plan big, foggy work across parallel sessions. |
 | **build-tickets** | `/build-tickets` | Coordinate parallel builders, share local capacity and verify batches of up to five merges. |
 | **outside-review** | `/outside-review` | Have your chosen reviewers independently check behaviour and architecture. |
+| **review-codebase** | `/review-codebase` | Map a whole app by area, review it with independent panels, fix confirmed issues and retest. Add `review only` to leave the project untouched. |
 | **research-panel** | `/research-panel <question>` | Have several models research one question and merge the answer. |
 | **design-in-paper** | `/design-in-paper` *(or ask for designs)* | Draw screens, alternatives and complete journeys in Paper. |
 | **pick-design** | *(runs with design-in-paper)* | Review screens in sidebar order, compare options, pin feedback or approve a flow. |

@@ -16,7 +16,9 @@ Needs T3 Code (`orchestrator_capabilities`, `delegate_task`) and `rafpot-prefere
 
 ## Who starts panels
 
-Only a thread the user is talking to, or `navigator`. A builder or other background subagent does its own quick research or reports a blocker to its parent instead.
+Only a thread the user is talking to, `navigator` or the `review-codebase` coordinator. A builder or other background subagent does its own quick research or reports a blocker to its parent instead.
+
+**Review-codebase mode** applies only to a prepared area from that skill. Each area is one panel. Use the supplied lead and reviewer targets, numbered folder, `review-1`, `review-2`, … labels and scope. Skip general research selection and setup. Dispatch the coordinator's current group via step 4 with shared isolation. Include “Review-codebase mode”, the supplied absolute `AREA.md` path, `context.md` path, project root and area brief in each lead's task. The lead follows `PANEL.md` with the supplied area instructions and may start the specified reviewers. The coordinator handles announcements, remaining areas and final reporting.
 
 There are two ways a panel starts, and they decide which orchestrator model it runs on:
 

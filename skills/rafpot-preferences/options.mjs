@@ -2,8 +2,10 @@
 const presets = {
   fable: ['claudeAgent', 'claude-fable-5-2', 'Claude Fable 5.2'],
   opus: ['claudeAgent', 'claude-opus-5-5', 'Claude Opus 5.5'],
+  opus56: ['claudeAgent', 'claude-opus-5-6', 'Claude Opus 5.6'],
   neon: ['antigravity', 'gemini-4-neon', 'Gemini 4 Neon'],
   astra: ['codex', 'gpt-6.2-astra', 'GPT-6.2 Astra'],
+  astra63: ['codex', 'gpt-6.3-astra', 'GPT-6.3 Astra'],
   sol: ['codex', 'gpt-6.2-sol', 'GPT-6.2 Sol'],
   terra: ['codex', 'gpt-6.1-terra', 'GPT-6.1 Terra'],
 };
@@ -13,6 +15,8 @@ const choices = {
   buildTicketsAdvisor: 'fable:medium neon:medium astra:medium opus:medium',
   build: 'opus neon',
   review: 'sol:xhigh opus neon',
+  reviewCodebaseLead: 'astra63:xhigh',
+  reviewCodebaseReviewers: 'opus56 neon',
   navigatorOrchestrate: 'fable neon astra',
   navigatorSession: 'neon fable sol:xhigh opus',
   design: 'opus fable neon',
@@ -26,6 +30,7 @@ const choices = {
 
 // The highest value each count accepts. The editor's buttons and prefs.mjs's validation both read this.
 export const countLimits = { maxBuilders: 10, maxSessions: 5 };
+export const listKeys = ['review', 'research', 'reviewCodebaseReviewers'];
 
 export const sameModel = (a, b) => a.provider === b.provider && a.model === b.model;
 export const sameTarget = (a, b) => sameModel(a, b) && a.level === b.level;
@@ -92,10 +97,13 @@ export function suggestions(keys, models) {
 export function recommendations(options) {
   return Object.fromEntries(Object.entries(options).map(([key, choices]) => {
     if (!Array.isArray(choices)) return [key, choices];
-    if (key === 'review' || key === 'research') return [key, choices.slice(0, 2)];
+    if (listKeys.includes(key)) return [key, choices.slice(0, 2)];
     return [key, choices[0]];
   }));
 }
+
+// User-invoked codebase reviews can start on a fresh install. T3 still checks each target.
+export const codebaseDefaults = recommendations(suggestions(['reviewCodebaseLead', 'reviewCodebaseReviewers'], catalog()));
 
 export function targetProblem(t, models) {
   if (!t || ![t.provider, t.model, t.level].every(field) || Object.keys(t).length !== 3)

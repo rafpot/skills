@@ -1,6 +1,6 @@
 # rafpot skills
 
-Thirteen agent skills I use in my work. They plan big work, build planned tickets with parallel builders, get outside reviews from other models, put one question to a panel of models, design in Paper, show progress at a glance, find YouTube stories in real projects, turn reviews or plans into conversational ElevenLabs audio briefings, set and reload which model does each job, list the package's skills, and keep the package up to date. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
+Fourteen agent skills I use to plan projects, build tickets, review individual changes or entire apps, research questions, design in Paper and share progress. They're built on [Matt Pocock's skills](https://github.com/mattpocock/skills), and most are designed for [T3 Code](https://github.com/pingdotgg/t3code), which runs Claude, Codex and Gemini agents side by side.
 
 [![Watch the 2-minute tour](docs/tour-thumbnail.png)](https://player.mediadelivery.net/play/826626/ecdbab97-d89a-428a-95d7-8e3bed6b0322)
 
@@ -13,6 +13,7 @@ Thirteen agent skills I use in my work. They plan big work, build planned ticket
 | Build a spec's tickets | **build-tickets** | `/build-tickets` | [▶ 2:39](https://player.mediadelivery.net/play/826626/195494c6-21d7-4043-9843-275a2a74da8b) |
 | Switch a build that's already under way to build-tickets | **build-tickets** | see [Switching mid-build](#switching-a-build-thats-already-under-way) | [▶ 2:39](https://player.mediadelivery.net/play/826626/195494c6-21d7-4043-9843-275a2a74da8b) |
 | Get an independent review of what this chat just built | **outside-review** | `/outside-review` | [▶ 2:31](https://player.mediadelivery.net/play/826626/6946ee52-59b4-494e-8255-496ebd4fd48a) |
+| Review a whole app or a large implementation, even without tickets | **review-codebase** | `/review-codebase` | |
 | Have several models research the same question, and get one merged answer | **research-panel** | `/research-panel <question>` | [▶ 2:13](https://player.mediadelivery.net/play/826626/0d79fdbf-3956-43a2-8a65-028e9cc9cec0) |
 | Review designs and flows drawn in Paper | **design-in-paper** (and pick-design) | ask for designs, or `/design-in-paper` | [▶ 2:12](https://player.mediadelivery.net/play/826626/c33d7622-5979-41c7-acec-042ce61a7071) |
 | See how far along the work is | **progress-report** | `/progress-report` | [▶ 1:41](https://player.mediadelivery.net/play/826626/9a3e4e62-88c0-4336-943e-22d3d2175a1a) |
@@ -33,7 +34,7 @@ npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -
 
 This puts the skills in `~/.agents/skills/` (Codex and Gemini CLI) and symlinks them into `~/.claude/skills/` (Claude Code) and `~/.gemini/config/skills/` (Antigravity / Gemini), so every provider in T3 Code sees the exact same skills with no duplicates.
 
-*(For a single project instead of globally, drop `-g`. If you pick individual skills, always include `rafpot-preferences`; install `outside-review` with `build-tickets`, `research-panel` with `navigator`, and both `design-in-paper` and `pick-design` for design work in either.)*
+*For a single project, drop `-g`. If you pick individual skills, always include `rafpot-preferences`. Install `outside-review` with `build-tickets`, `research-panel` with `navigator` or `review-codebase`, and both `design-in-paper` and `pick-design` for design work.*
 
 On macOS, you can [install the optional Pick Design window](#pick-designs-optional-mac-app) with one more command. Otherwise reviews open in your browser.
 
@@ -161,13 +162,32 @@ You can move an existing build over to build-tickets at any point:
 
 **Use it when** you've just finished a feature or ticket in a chat and want an independent check before moving on. `build-tickets` includes this process for every code ticket.
 
-**Don't use it for** reviewing code this chat didn't build. The brief depends on what this chat knows.
+For code built elsewhere or a review across the whole app, use `/review-codebase`.
 
 **Start:**
 - `/outside-review` uses your saved review models;
 - `/outside-review 6.2 sol xhigh, gemini 4 neon high` uses those models for this run only.
 
 **Before review**, the browser editor opens for any missing or invalid reviewers. Use `/outside-review setup` to edit your reviewer list.
+
+### Review a whole app with review-codebase
+
+Use [`/review-codebase`](skills/review-codebase/SKILL.md) after a big build, even if it started with a few prompts and has no tickets. It works from the implementation, your requirements and any references you give it.
+
+1. **See the plan.** The coordinator groups files by feature and shared systems, then shows an interactive map. Select an area to read its brief. Reviews start automatically.
+2. **Review each area.** An Astra 6.3 Extra High lead gives Opus 5.6 High and Neon High the same files. Each reviews independently. The lead checks evidence and settles disagreements. The coordinator checks how areas work together.
+3. **Get verified fixes.** The coordinator verifies findings against the current code, fixes confirmed issues, runs checks and flags product choices for you. The report identifies skipped files, missing reviews and code that changed during the review.
+
+```text
+/review-codebase
+/review-codebase review only
+/review-codebase Review the desktop client against the web app. Leave server logic untouched.
+/review-codebase setup
+```
+
+**Review only** leaves project files untouched. **Setup** opens the area lead and reviewer settings in Rafpot Preferences. These settings are separate from ticket reviews and general research. The map and reports live in a private temporary folder. Save a copy if you want to keep them long term.
+
+Requires Git for Git projects, Node 22 or later, and T3 Code with nested delegation. Each area uses one lead plus one task per reviewer. The coordinator starts a few areas at a time.
 
 ### research-panel: several models research the same question
 
@@ -299,6 +319,8 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 | navigator's sessions (the threads it opens for you) | Gemini 4 Neon High · Fable 5.2 High · GPT-6.2 Sol xHigh · Opus 5.5 High |
 | Build | Opus 5.5 High · Gemini 4 Neon High |
 | Review (one or more) | Sol 6.2 xHigh · Opus 5.5 High · Gemini 4 Neon High |
+| Codebase area lead | Astra 6.3 Extra High |
+| Codebase area reviewers | Opus 5.6 High · Gemini 4 Neon High |
 | Design | Opus 5.5 High · Fable 5.2 High · Gemini 4 Neon High |
 | Research (one or more) | Opus 5.5 High · Sol 6.2 High · Terra 6.1 xHigh · Gemini 4 Neon High |
 | Research orchestrator, when you start a panel | Fable 5.2 High · Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
@@ -310,6 +332,7 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 - **For one run only:** name models after a command and they're used without being saved:
   ```
   /outside-review 6.2 sol xhigh, gemini 4 neon high
+  /review-codebase lead astra 6.3 xhigh reviewers opus 5.6 high, neon high
   /build-tickets builders 2 builder opus 5.5 high advisor fable 5.2 medium reviewers 6.2 sol xhigh
   /navigator <map> sessions 2 session-model fable 5.2 high design gemini 4 neon high
   /research-panel lead opus 5.5 high, models sol 6.2 xhigh, neon 4 high: why is PDF reading slow?

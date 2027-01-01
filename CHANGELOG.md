@@ -4,6 +4,11 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+- New `/review-codebase` maps a whole implementation into review areas, shows a clickable plan, then starts independent panels. It verifies, fixes and retests confirmed issues by default. Use `/review-codebase review only` for findings without project edits.
+- File assignments and reviewer reports are checked separately. The coordinator reports skipped files, missing reports and code changes during the review.
+- `/review-codebase setup` configures area leads and reviewers independently in Rafpot Preferences. Each area starts with Astra 6.3 Extra High leading Opus 5.6 High and Neon High. Existing ticket and research settings stay unchanged.
+- Fixed a keyboard issue in Preferences where closing the model picker could dismiss the reasoning menu that had just opened.
+
 ## 1.24.0 (2026-12-31)
 
 - Pick Design can link a revision to a submitted deck with `previousRound`. Unchanged approvals and winners carry forward, including single screens approved without a note. Review new, changed and unresolved screens first, or press `U` to see the whole flow and undo a decision. Earlier feedback keeps its scope.

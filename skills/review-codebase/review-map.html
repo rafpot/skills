@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Codebase review plan</title>
+<script id="review-plan" type="application/json">__PLAN__</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.43 var(--font-sans, system-ui, sans-serif);color:var(--foreground, CanvasText)}
+
+:root{--line:color-mix(in srgb,var(--muted-foreground, CanvasText) 46%,transparent);--tone:var(--chart-2, light-dark(#268779,#59bcac));--hint:color-mix(in srgb,var(--foreground, CanvasText) 68%,transparent)}
+
+.flow{text-align:center}
+strong{font-weight:620;letter-spacing:-.015em;font-size:15px}
+small,.muted{color:var(--hint);font-size:12px}
+
+.smallcap{font:600 10px/1.5 var(--font-mono, ui-monospace, monospace);letter-spacing:.09em;text-transform:uppercase;color:var(--hint);display:block;margin-bottom:4px}
+.main{display:inline-block}
+
+.down{height:18px;width:1px;background:var(--line);margin:auto;position:relative}
+.down:after{content:"";position:absolute;left:-3px;bottom:1px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);width:6px;height:6px;transform:rotate(45deg)}
+
+.lead{border-radius:var(--radius, 9px);padding:16px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 46%,transparent);background:color-mix(in srgb,var(--tone) 6%,transparent);max-width:492px;margin:auto}
+
+.lead .muted{margin:4px auto 0;max-width:392px;min-height:34px}
+
+.branches{height:35px;width:100%;display:block;color:var(--line)}
+.agents{display:grid;grid-template-columns:repeat(var(--reviewers,2),minmax(0,1fr));gap:10px}
+
+.agent{position:relative;border:1px solid var(--border, color-mix(in srgb,CanvasText 26%,transparent));border-radius:var(--radius, 9px);padding:16px 4px}
+.agent strong,.agent small{display:block}
+.agent span{display:block;font:11px var(--font-mono, ui-monospace, monospace);color:var(--hint);margin-top:4px}
+
+.single{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:4px}
+.single b{font-weight:590}
+.single span{color:var(--hint)}
+
+.head{border-top:1px solid var(--border, color-mix(in srgb,CanvasText 26%,transparent));margin-top:17px;padding-top:13px;display:flex;justify-content:space-between;align-items:baseline;gap:4px;flex-wrap:wrap}
+
+.areas{margin:10px 0;display:grid;gap:3px 8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+button{display:flex;align-items:center;min-height:32px;color:inherit;border:1px solid transparent;padding:5px 6px;background:none;border-radius:6px;text-align:left;font:12px/1.3 var(--font-sans, system-ui, sans-serif);cursor:pointer;gap:8px}
+
+button:hover{background:var(--secondary, color-mix(in srgb,CanvasText 6%,transparent))}
+button[aria-pressed="true"]{background:color-mix(in srgb,var(--tone) 10%,transparent);border-color:color-mix(in srgb,var(--tone) 46%,transparent);font-weight:590}
+button>span:first-child{font:10px var(--font-mono, ui-monospace, monospace);color:var(--hint)}
+
+p{margin:8px 0 0}
+.note{padding-top:8px;border-top:1px solid var(--border, color-mix(in srgb,CanvasText 26%,transparent))}
+@media(max-width:575px){.areas{grid-template-columns:repeat(2,minmax(0,1fr))}
+.agent strong{font-size:13px}
+.agents{gap:4px}
+.agent small{font-size:11px}
+.single{flex-wrap:wrap;gap:2px 6px}
+.lead .muted{min-height:54px}
+.head strong{font-size:14px}
+}
+
+:focus-visible{outline:2px solid var(--ring,var(--tone));outline-offset:1px}
+.agent,.lead,button{overflow-wrap:anywhere}
+.reserve{display:grid}
+.reserve>*{grid-area:1/1}
+.reserve>span{visibility:hidden}
+.areas button>span:first-child{flex:none}
+.area-label{display:grid;align-items:center;min-width:0}
+.area-label>span,.area-label::after{grid-area:1/1;color:inherit;font:inherit}
+.area-label::after{content:attr(data-label);font-weight:590;visibility:hidden}
+.areas button{width:100%}
+@media(max-width:400px){.lead{padding:13px 9px}.agent{padding:12px 3px}.agent .smallcap{font-size:9px}.agent span{font-size:10px}}
+@media(max-width:290px){.areas{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="flow">
+  <div class="main"><span class="smallcap">This thread · 1 coordinator</span><strong id="coordinator"></strong></div>
+  <div class="down" aria-hidden="true"></div>
+  <div class="lead" aria-live="polite" aria-atomic="true">
+    <div class="smallcap" id="lead"></div><div class="reserve"><strong id="name"></strong></div>
+    <div id="model"></div>
+    <div class="muted reserve"><div id="job"></div></div>
+  </div>
+  <svg class="branches" viewBox="0 0 600 35" preserveAspectRatio="none" aria-hidden="true">
+    <path id="out" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/>
+  </svg>
+  <div class="agents" id="agents"></div>
+  <svg class="branches" viewBox="0 0 600 35" preserveAspectRatio="none" aria-hidden="true">
+    <path id="back" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/>
+  </svg>
+  <div class="single"><b>Area lead</b><span id="lead-action"></span></div>
+  <div class="down" aria-hidden="true"></div>
+  <div class="single"><b>This thread</b><span id="coordinator-action"></span></div>
+</div>
+<div class="head"><strong id="total"></strong><small>Select an area to see its brief</small></div>
+<div class="areas" id="areas" role="group" aria-label="Review areas"></div>
+<p class="muted note" id="boundary"></p>
+<script>
+const byId = id => document.getElementById(id);
+const plan = JSON.parse(byId('review-plan').textContent);
+const { areas, reviewers } = plan;
+const digits = n => String(n).padStart(2,'0');
+const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's');
+const n = reviewers.length;
+if (!n || !areas.length) throw new Error('Provide at least one reviewer and one area.');
+byId('coordinator').textContent = plan.coordinator;
+byId('model').textContent = [plan.lead.model,plan.lead.reasoning].filter(Boolean).join(' · ');
+byId('lead-action').textContent = plan.leadAction;
+byId('coordinator-action').textContent = plan.coordinatorAction;
+byId('boundary').textContent = plan.boundary;
+byId('total').textContent = count(areas.length,'lead')+' · '+count(areas.length*n,'independent review');
+byId('agents').style.setProperty('--reviewers',n);
+function element(tag, label, className) {
+  const node = document.createElement(tag);
+  node.textContent = label;
+  if (className) node.className = className;
+  return node;
+}
+let fork = 'M300 0V17', join = 'M300 17V34 m-4 -5 l4 5 4 -5';
+reviewers.forEach((reviewer, i) => {
+  const panel = element('div','','agent');
+  panel.append(element('div','Reviewer '+(i+1),'smallcap'),element('strong',reviewer.model),
+    element('small',reviewer.reasoning),element('span','Report '+(i < 26 ? String.fromCharCode(65+i) : i+1)));
+  byId('agents').append(panel);
+  const x = (i+0.5)*600/n;
+  const edge = n > 1 && (i === 0 || i === n-1);
+  const delta = i === 0 ? 7 : -7;
+  fork += edge ? ' M'+x+' 35V24q0 -7 '+delta+' -7H300' : ' M'+x+' 17V35';
+  join += edge ? ' M'+x+' 0V10q0 7 '+delta+' 7H300' : ' M'+x+' 0V17';
+});
+byId('out').setAttribute('d',fork);
+byId('back').setAttribute('d',join);
+const buttons = byId('areas');
+function show(i) {
+  byId('lead').textContent = 'Area thread '+digits(i+1)+' of '+areas.length;
+  byId('name').textContent = areas[i].name;
+  byId('job').textContent = areas[i].brief;
+  Array.from(buttons.children).forEach((b,j) => b.setAttribute('aria-pressed',String(i===j)));
+}
+areas.forEach((area,i) => {
+  // Reserve the longest brief so the area buttons stay still when selected.
+  for (const [slot, label] of [['name', area.name], ['job', area.brief]]) {
+    const filler = element('span', label);
+    filler.setAttribute('aria-hidden','true');
+    if (slot === 'name') filler.replaceChildren(element('strong',label));
+    byId(slot).parentElement.append(filler);
+  }
+  const b = element('button','');
+  b.type = 'button';
+  const label = element('span','','area-label');
+  label.dataset.label = area.name;
+  label.append(element('span',area.name));
+  b.append(element('span',digits(i+1)),label);
+  b.addEventListener('click',()=>show(i));
+  b.addEventListener('keydown',e=>{
+    const stride = getComputedStyle(buttons).gridTemplateColumns.split(' ').length;
+    const dest = {ArrowLeft:i-1,ArrowRight:i+1,ArrowUp:i-stride,ArrowDown:i+stride,Home:0,End:areas.length-1}[e.key];
+    if (dest === undefined || e.altKey || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    if (buttons.children[dest]) { show(dest); buttons.children[dest].focus(); }
+  });
+  buttons.append(b);
+});
+show(0);
+</script>
+</body>
+</html>

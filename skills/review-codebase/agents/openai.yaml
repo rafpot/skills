@@ -1,0 +1,3 @@
+interface:
+  display_name: "Review Codebase"
+  short_description: "Review a whole application with independent panels"

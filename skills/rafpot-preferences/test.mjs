@@ -23,6 +23,30 @@ const fresh = () => mkdtempSync(join(tmpdir(), 'rafpot-prefs-test-'));
 let n = 0;
 const test = (name, fn) => { const d = fresh(); try { fn(d); n++; console.log('ok  ', name); } finally { rmSync(d, { recursive: true, force: true }); } };
 
+test('codebase defaults are read-only, configurable and separate from ticket reviews and research', d => {
+  const read = () => run(d, 'get', 'reviewCodebaseLead', 'reviewCodebaseReviewers').out;
+  const defaults = {
+    reviewCodebaseLead: { provider: 'codex', model: 'gpt-6.3-astra', level: 'xhigh' },
+    reviewCodebaseReviewers: [
+      { provider: 'claudeAgent', model: 'claude-opus-5-6', level: 'high' },
+      { provider: 'antigravity', model: 'gemini-4-neon', level: 'high' },
+    ],
+  };
+  assert.deepEqual(read(), { values: defaults, missing: [], invalid: [] });
+  assert.equal(existsSync(join(d, 'preferences.json')), false);
+  for (const key of ['review', 'research']) assert.equal(run(d, 'set', key, JSON.stringify([sol])).code, 0);
+  assert.deepEqual(read().values, defaults);
+  for (const bad of [[], [opus, opus], sol, null]) {
+    assert.equal(run(d, 'set', 'reviewCodebaseReviewers', JSON.stringify(bad)).code, 1);
+  }
+  assert.equal(run(d, 'set', 'reviewCodebaseLead', JSON.stringify(sol)).code, 0);
+  assert.equal(run(d, 'set', 'reviewCodebaseReviewers', JSON.stringify([opus])).code, 0);
+  assert.deepEqual(read().values, { reviewCodebaseLead: sol, reviewCodebaseReviewers: [opus] });
+  assert.deepEqual(run(d, 'get', 'review', 'research').out.values, { review: [sol], research: [sol] });
+  writeFileSync(join(d, 'preferences.json'), JSON.stringify({ models: { reviewCodebaseLead: null, reviewCodebaseReviewers: [] } }));
+  assert.deepEqual(read().invalid, Object.keys(defaults));
+});
+
 test('empty: unset models and counts are missing, nothing is written', (d) => {
   const r = run(d, 'get', 'build', 'review', 'maxSessions');
   assert.deepEqual(r.out, { values: {}, missing: ['build', 'review', 'maxSessions'], invalid: [] });

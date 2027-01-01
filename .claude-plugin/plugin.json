@@ -1,7 +1,7 @@
 {
   "name": "rafpot-skills",
   "version": "1.24.0",
-  "description": "Agent skills for planning big work with wayfinder (navigator), building ticket graphs with parallel builders, outside reviews by other models, research panels that send one question to several models, designing in Paper, progress reports, finding YouTube stories in recent work, and conversational ElevenLabs audio briefings — with one place to choose which model does what. Built on Matt Pocock's skills.",
+  "description": "Agent skills for planning big work with wayfinder (navigator), building ticket graphs with parallel builders, outside reviews, whole-codebase reviews by area, research panels, designing in Paper, progress reports, finding YouTube stories in recent work, and conversational ElevenLabs audio briefings — with one place to choose which model does what. Built on Matt Pocock's skills.",
   "author": {
     "name": "rafpot",
     "url": "https://github.com/rafpot"
@@ -21,6 +21,7 @@
     "./skills/navigator",
     "./skills/build-tickets",
     "./skills/outside-review",
+    "./skills/review-codebase",
     "./skills/research-panel",
     "./skills/rafpot-help",
     "./skills/rafpot-preferences",

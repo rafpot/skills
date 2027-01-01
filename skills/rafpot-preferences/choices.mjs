@@ -88,7 +88,10 @@ document.addEventListener('pointerdown', event => {
 }, true);
 document.addEventListener('focusin', event => { if (owner && event.target !== owner) close(); });
 document.addEventListener('input', event => { if (event.target === owner) close(); });
-document.addEventListener('close', close, true);
+// A dialog's close event can arrive after the next field has opened its own list.
+document.addEventListener('close', event => {
+  if (owner && event.target.contains(owner) && !event.target.open) close();
+}, true);
 window.addEventListener('resize', position);
 window.visualViewport?.addEventListener('resize', position);
 document.addEventListener('scroll', event => {

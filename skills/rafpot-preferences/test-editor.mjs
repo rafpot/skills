@@ -11,6 +11,8 @@ import { catalog, suggestions, recommendations } from './options.mjs';
 
 const script = fileURLToPath(new URL('./prefs.mjs', import.meta.url));
 const rows = [
+  ['codex', 'gpt-6.3-astra', 'medium high xhigh', 'high'],
+  ['claudeAgent', 'claude-opus-5-6', 'medium high', 'high'],
   ['claudeAgent', 'claude-opus-5-5', 'medium high', 'medium'],
   ['claudeAgent', 'claude-fable-5-2', 'low medium high', 'medium'],
   ['antigravity', 'gemini-4-neon', 'medium high', 'high'],
@@ -66,7 +68,9 @@ await test('local sessions reject foreign requests and stale tabs, cancel writes
   assert.equal((await fetch(url.origin + '/settings')).status, 403);
   assert.equal((await request('/settings', null, { Origin: 'https://example.org' })).status, 403);
   const initial = await request('/settings');
-  assert.equal(initial.keys.length, 13);
+  assert.equal(initial.keys.length, 15);
+  assert.deepEqual(initial.values.reviewCodebaseLead, { provider: 'codex', model: 'gpt-6.3-astra', level: 'xhigh' });
+  assert.deepEqual(initial.values.reviewCodebaseReviewers.map(m => m.model), ['claude-opus-5-6', 'gemini-4-neon']);
   assert.equal(Object.keys(recommendations(suggestions(initial.keys, initial.models))).length, initial.keys.length);
   assert.ok(!initial.keys.includes('structuralReview'));
   const watching = request('/watch', { revision: initial.revision });
@@ -191,6 +195,7 @@ if (process.argv.includes('--browser')) {
         const options = page.getByRole('listbox');
         assert.equal(await field.innerText(), 'Low');
         await field.press('ArrowDown');
+        await find('#picker').dispatchEvent('close');
         assert.equal(await options.getByRole('option', { selected: true }).innerText(), 'Low');
         await press('End');
         await press('Escape');
@@ -213,6 +218,12 @@ if (process.argv.includes('--browser')) {
         await click('model:review:1');
         await find('#search').fill('neon');
         await press('Enter');
+        await click('next');
+        assert.equal(await effort('reviewCodebaseLead:0').innerText(), 'Extra high');
+        assert.match(await button('model:reviewCodebaseReviewers:0').innerText(), /Opus 5.6/);
+        assert.match(await button('model:reviewCodebaseReviewers:1').innerText(), /Neon/);
+        assert.match(await button('model:reviewCodebaseReviewers:2').innerText(), /Add reviewer/);
+        await click('remove:reviewCodebaseReviewers:0');
         await click('next');
         await click('model:design:0');
         await find('#custom').click();
@@ -243,7 +254,9 @@ if (process.argv.includes('--browser')) {
         await click('next');
         await page.getByText('Preferences saved').waitFor();
         const saved = prefs('show');
-        assert.equal(Object.keys(saved.models).length, 10);
+        assert.equal(Object.keys(saved.models).length, 11);
+        assert.deepEqual(saved.models.reviewCodebaseReviewers.map(t => t.model), ['gemini-4-neon']);
+        assert.ok(!('reviewCodebaseLead' in saved.models));
         assert.equal(saved.maxBuilders, 10);
         assert.equal(saved.queueMode, 'conservative');
         assert.deepEqual(saved.models.build, sol);

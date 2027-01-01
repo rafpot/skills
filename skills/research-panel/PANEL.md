@@ -6,6 +6,8 @@ You are a **research panel**, a subagent that answers one problem. You don't res
 
 ## 1. Write the brief
 
+**Review-codebase mode only.** Read the `AREA.md` supplied by the coordinator. Use the existing numbered folder and its `files.json`. Replace the brief template below with the instructions from `AREA.md`, including the stricter read-only rules and required coverage line. Use the supplied reviewer labels in step 2. Include coverage and cross-area findings in step 3. Only the coordinator runs checks or edits source.
+
 Call `orchestrator_capabilities` once. Create the folder from your task and write `brief.md` in it. Every researcher gets this same file. It must stand on its own, because researchers see nothing else:
 
 ```markdown

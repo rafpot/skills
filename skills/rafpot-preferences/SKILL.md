@@ -1,12 +1,12 @@
 ---
 name: rafpot-preferences
-description: Open Rafpot Preferences in the browser to choose models, reasoning, reviewers, workload limits and local queue mode for rafpot skills. Also handles read-only settings lookups for navigator, build-tickets, outside-review, design-in-paper and research-panel, and direct setting commands. Never for app settings or the user's general preferences.
+description: Open Rafpot Preferences in the browser to choose models, reasoning, reviewers, workload limits and local queue mode for rafpot skills. Also handles read-only settings lookups for navigator, build-tickets, outside-review, review-codebase, design-in-paper and research-panel, and direct setting commands. Never for app settings or the user's general preferences.
 argument-hint: "[show | <key> [value]]"
 ---
 
 # rafpot-preferences
 
-These are the models and limits used by `navigator`, `build-tickets`, `outside-review`, `design-in-paper` and `research-panel`. They're saved in one file, read and written only through `prefs.mjs` beside this `SKILL.md`. Never edit the file by hand.
+These are the models and limits used by `navigator`, `build-tickets`, `outside-review`, `review-codebase`, `design-in-paper` and `research-panel`. They're saved in one file, read and written only through `prefs.mjs` beside this `SKILL.md`. Never edit the file by hand.
 
 ```bash
 node "<this skill's folder>/prefs.mjs" get build review maxBuilders   # {"values":{…},"missing":[…],"invalid":[…]}
@@ -22,6 +22,8 @@ node "<this skill's folder>/prefs.mjs" show
 | `navigatorSession` | one model | the peer threads navigator opens for talk, design, prototype and user-task tickets |
 | `build` | one model | build-tickets' builders, navigator's agent tasks |
 | `review` | one or more models | outside reviewers running in parallel |
+| `reviewCodebaseLead` | one model | lead for each area in `review-codebase` |
+| `reviewCodebaseReviewers` | one or more models | independent reviewers of each area in `review-codebase` |
 | `design` | one model | design-in-paper's drawing workers |
 | `research` | one or more models | research-panel's researchers (also for navigator's research tickets) |
 | `researchOrchestrate` | one model | a research panel the **user** started with `/research-panel` |
@@ -44,6 +46,8 @@ The table reflects the presets in [options.mjs](options.mjs). The editor suggest
 | `navigatorSession` | one | Gemini 4 Neon High · Claude Fable 5.2 High · GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High |
 | `build` | one | Claude Opus 5.5 High (`claudeAgent`, `claude-opus-5-5`, `high`) · Gemini 4 Neon High |
 | `review` | several | GPT-6.2 Sol xHigh (`codex`, `gpt-6.2-sol`, `xhigh`) · Claude Opus 5.5 High · Gemini 4 Neon High |
+| `reviewCodebaseLead` | one | GPT-6.3 Astra Extra High (`codex`, `gpt-6.3-astra`, `xhigh`) |
+| `reviewCodebaseReviewers` | several | Claude Opus 5.6 High (`claudeAgent`, `claude-opus-5-6`, `high`) · Gemini 4 Neon High |
 | `design` | one | Claude Opus 5.5 High · Claude Fable 5.2 High · Gemini 4 Neon High |
 | `research` | several | Claude Opus 5.5 High · GPT-6.2 Sol High (`codex`, `gpt-6.2-sol`, `high`) · GPT-6.1 Terra xHigh (`codex`, `gpt-6.1-terra`, `xhigh`) · Gemini 4 Neon High |
 | `researchOrchestrate` | one | Claude Fable 5.2 High · Claude Opus 5.5 High · GPT-6.2 Astra High · Gemini 4 Neon High |
@@ -59,6 +63,8 @@ The table reflects the presets in [options.mjs](options.mjs). The editor suggest
 Missing `queueMode` means Automatic without writing a file or opening setup. An unreadable setting warns and keeps the queue at one. For a direct request, use `node prefs.mjs set queueMode '"conservative"'` or `node prefs.mjs set queueMode '"auto"'`. Never save a mode during Lookup.
 
 Earlier settings for the separate structural reviewer are preserved on disk for older clients. Current skills ignore them. All configured code reviewers check behaviour and structure together.
+
+For `review-codebase`, `get` supplies the defaults above for absent keys without writing them to disk. These two roles are independent of `review` and the general research panel. Check availability for every target, including defaults, before dispatch.
 
 ## Using preferences
 
@@ -81,6 +87,7 @@ Wait for the result before starting dependent work. After Save or Done, look up 
 Only a thread talking to the user opens an editor or saves settings. For interactive setup, open the browser directly. Skip the chat questionnaire and T3 question forms.
 
 - `/rafpot-preferences` opens all sections with saved choices loaded. `/rafpot-preferences <key>` opens just that setting.
+- For `/review-codebase setup` pass `reviewCodebaseLead reviewCodebaseReviewers`.
 - For `/outside-review setup` pass `review`. For `/build-tickets setup` pass `buildTicketsOrchestrate buildTicketsAdvisor build review design maxBuilders queueMode`. When another skill needs missing or invalid settings, pass only those keys.
 - `/rafpot-preferences show` stays read-only. Summarize `prefs.mjs show` and give the path from `prefs.mjs path`.
 - An explicit key **and** value, such as `/rafpot-preferences review sol xhigh, neon high`, remains a direct edit. Resolve names and supported levels with `orchestrator_capabilities` (use `search` when needed), check counts are whole numbers within their range in the first table, then use `prefs.mjs set` once. For an ambiguous choice, open the focused editor.
@@ -107,6 +114,7 @@ MODELS
 
 Skills accept values typed after their command for one run only, without saving them:
 
+- `/review-codebase` accepts `lead <model> <level>` and `reviewers <model> <level>, …` for its two dedicated roles.
 - `orchestrate <model> <level>` (the orchestrator of the skill being run), `advisor <model> <level>` (for `build-tickets`' in-spec question subagent), `builder <model> <level>`, `design <model> <level>`;
 - for `navigator`: `session-model <model> <level>` (its sessions);
 - `reviewers <model> <level>, …` and `research <model> <level>, …`;

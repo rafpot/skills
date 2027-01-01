@@ -1,4 +1,4 @@
-import { countLimits, recommendations, suggestions, sameModel, sameTarget, targetProblem } from './options.mjs';
+import { countLimits, listKeys, recommendations, suggestions, sameModel, sameTarget, targetProblem } from './options.mjs';
 import { openChoices } from './choices.mjs';
 
 const $ = id => document.getElementById(id);
@@ -37,6 +37,8 @@ const roleInfo = {
   buildTicketsAdvisor: ['Advisor', 'Answers questions that come up during a build.'],
   build: ['Builder', 'Writes and tests code for each ticket.'],
   review: ['Code reviewers', 'Each reviewer checks the same changes independently.'],
+  reviewCodebaseLead: ['Area lead', 'One lead per area checks the evidence and resolves disagreements.'],
+  reviewCodebaseReviewers: ['Area reviewers', 'Each model independently reviews every file assigned to that area.'],
   navigatorOrchestrate: ['Navigator', 'Plans the route and coordinates sessions.'],
   navigatorSession: ['Session lead', 'Runs individual design, prototype and planning sessions.'],
   design: ['Design worker', 'Draws screens and flows in Paper.'],
@@ -50,12 +52,13 @@ const roleInfo = {
 const sections = [
   ['Build tickets', 'build', ['buildTicketsOrchestrate', 'buildTicketsAdvisor', 'build']],
   ['Code review', 'review', ['review']],
+  ['Review codebase', 'review', ['reviewCodebaseLead', 'reviewCodebaseReviewers']],
   ['Navigator & design', 'navigate', ['navigatorOrchestrate', 'navigatorSession', 'design']],
   ['Research panel', 'research', ['research', 'researchOrchestrate', 'researchOrchestrateAuto']],
   ['Workload limits', 'limits', ['queueMode', 'maxBuilders', 'maxSessions']],
   ['Review & save', 'summary', []],
 ];
-const multiple = key => ['review', 'research'].includes(key);
+const multiple = key => listKeys.includes(key);
 const isCount = key => Object.hasOwn(countLimits, key);
 const isLimit = key => isCount(key) || key === 'queueMode';
 const modes = { auto: 'Automatic', conservative: 'Conservative' };
@@ -188,7 +191,7 @@ function role(key) {
       ${invalid.includes(key) ? '<p class="notice">Your saved value is invalid. Check its replacement before saving.</p>' : ''}
       ${key === 'queueMode' ? modeControl(value) : isCount(key) ? count : list.length ? list.map((t, i) => modelRow(key, t, i, list)).join('') : modelRow(key, null, 0, [])}
       ${multiple(key) && list.length ? button('model:' + key + ':' + list.length,
-        icon('plus') + (key === 'review' ? 'Add reviewer' : 'Add researcher'), 'add quiet') : ''}
+        icon('plus') + (key === 'research' ? 'Add researcher' : 'Add reviewer'), 'add quiet') : ''}
     </div>`;
 }
 

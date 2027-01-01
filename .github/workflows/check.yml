@@ -26,6 +26,8 @@ jobs:
         run: node skills/pick-design/test.mjs
       - name: rafpot-preferences tests
         run: node skills/rafpot-preferences/test.mjs
+      - name: review-codebase planning and coverage tests
+        run: node --test skills/review-codebase/test.mjs
       - name: youtube-stories invocation and T3 paging tests
         run: node --test skills/youtube-stories/scripts/test.mjs
       - name: Install ffmpeg for audio-briefing tests

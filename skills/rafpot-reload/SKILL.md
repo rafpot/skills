@@ -4,7 +4,7 @@ description: Reload saved rafpot-preferences and/or updated rafpot skill instruc
 argument-hint: "[<skill name> …]"
 ---
 
-Reload the user's saved `rafpot-preferences` and/or updated `rafpot/skills` instructions and apply them to whatever work is running in this thread (`navigator`, `build-tickets`, `outside-review`, `research-panel`, `design-in-paper`, or a plain thread), including active peer threads and subagents, without losing work.
+Reload the user's saved `rafpot-preferences` and/or updated `rafpot/skills` instructions and apply them to whatever work is running in this thread (`navigator`, `build-tickets`, `outside-review`, `review-codebase`, `research-panel`, `design-in-paper`, or a plain thread), including active peer threads and subagents, without losing work.
 
 1. **Identify what to reload.**
    - Check whether the user changed preferences, updated rafpot skills, or both (when unsure, reload both).
@@ -23,12 +23,14 @@ Reload the user's saved `rafpot-preferences` and/or updated `rafpot/skills` inst
    - Refresh the build's check table for upcoming work. Reconcile copied examples with the actual commands, lanes, stable names, isolation evidence and prerequisites. Preserve `batchLint` from `status`. Where shared lint is allowed, keep it at batch verification only and verify it manually if the older record lacks enforcement. Collect checks before changing a checkout and use `quiet` there before reuse.
 
 3. **Re-read saved preferences.**
+   - For `review-codebase` use `reviewCodebaseLead` and `reviewCodebaseReviewers`. Keep the original scope, mode, reports and file assignments. Let already assigned panels finish with their original lineup. If the lineup changes, use a separate plan for the remaining areas and reconcile coverage across both plans.
    - Use the newest `prefs.mjs get` for the keys required by the active work, including any newly introduced keys. Call the Skill tool for `rafpot-skills:rafpot-preferences` (or `rafpot-preferences`) for **Lookup** if its path isn't known. In a plain chat with no active work, use `prefs.mjs show` and stay read-only.
    - Only if required settings are missing or invalid, use that skill's browser editor for those keys together. Only the thread talking to the user may open it. Background agents report blockers to their parent. Wait for Save or Done and re-read the settings before switching models or limits. On cancellation or expiry, leave the current run and workers unchanged.
 
 4. **Resolve targets.** Call `orchestrator_capabilities` and turn every reloaded model relevant to this thread into both target shapes (`delegate_task` `target` and `t3_thread_launch` / `t3_thread_configure` `modelSelection`) as `rafpot-preferences` describes. If any chosen model or level is unavailable, stop and name it rather than substituting another.
 
 5. **Adjust this thread and every active peer or subagent.** Replace previously loaded preferences, per-run overrides, and stale skill rules for this thread with the reloaded ones:
+   - Leave in-flight `review-codebase` leads and reviewers on their assigned targets as described in step 3. Apply the rules below to other active workers.
    - **This thread's own model** (`buildTicketsOrchestrate` in `build-tickets`, `navigatorOrchestrate` in `navigator`): if it changed and `t3_thread_configure` is available, call `t3_thread_configure({ modelSelection })` (omitting `threadId`) so this thread switches cleanly on its next turn. Otherwise note the mismatch in one line.
    - **Active peer threads and subagents whose own model or level changed** (requires T3 Code's `t3_thread_configure` and `t3_thread_send`):
      - **Idle / waiting thread** (for example, a peer session waiting for the user): call `t3_thread_configure({ threadId, modelSelection })` directly so its next turn uses the new model without waking it up.

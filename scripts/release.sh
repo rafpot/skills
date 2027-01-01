@@ -13,7 +13,7 @@
 #   2. bumps "version" in .claude-plugin/plugin.json;
 #   3. renames "## Unreleased" to "## X.Y.Z (YYYY-MM-DD)" and starts a new empty "## Unreleased";
 #   4. commits "chore: release vX.Y.Z", tags vX.Y.Z, pushes both;
-#   5. creates the GitHub Release with that CHANGELOG section as its notes.
+#   5. creates the GitHub Release with that CHANGELOG section and any new Mac package.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,6 +39,17 @@ git rev-parse -q --verify "refs/tags/v$NEXT" >/dev/null && { echo "tag v$NEXT al
 DATE="$(date +%Y-%m-%d)"
 echo "Releasing $CURRENT -> $NEXT"
 
+release_args=("v$NEXT" --title "v$NEXT")
+manifest=./skills/pick-design/app/release.json
+if [[ "$(node -p "require('$manifest').tag")" == "v$NEXT" ]]; then
+  asset="./skills/pick-design/app/build/$(node -p "require('$manifest').asset")"
+  echo "$(node -p "require('$manifest').sha256")  $asset" | shasum -a 256 -c -
+  release_args+=("$asset")
+elif ! git diff --quiet "v$CURRENT" HEAD -- "$manifest"; then
+  echo "Pick Design package targets a different release. Package it for v$NEXT first." >&2
+  exit 1
+fi
+
 node scripts/check.mjs >/dev/null || { node scripts/check.mjs; exit 1; } # check passes against the old version first
 node skills/build-tickets/test.mjs >/dev/null
 node skills/pick-design/test.mjs >/dev/null
@@ -61,5 +72,5 @@ git add .claude-plugin/plugin.json CHANGELOG.md
 git commit -m "chore: release v$NEXT"
 git tag -a "v$NEXT" -m "v$NEXT"
 git push origin main "v$NEXT"
-gh release create "v$NEXT" --title "v$NEXT" --notes "$NOTES"
+gh release create "${release_args[@]}" --notes "$NOTES"
 echo "Released v$NEXT"

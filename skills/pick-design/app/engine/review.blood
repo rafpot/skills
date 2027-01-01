@@ -1,0 +1,335 @@
+// One independent review per window. Keep decisions, keyboard actions and
+// presentation here. AppKit handles OS events, drawing and local I/O.
+@derive(std.Json)
+pub struct Frame {
+    frameId: str
+}
+
+@derive(std.Json)
+pub struct Choice {
+    id: str
+    label: str
+    frameId: str
+    previous: Option<Frame> = .None
+    recommended: bool = false
+}
+
+@derive(std.Json)
+pub struct Note {
+    id: str = ""
+    kind: str = "comment"
+    scope: str = "screen"
+    text: str = ""
+    optionId: Option<str> = .None
+    to: Option<str> = .None
+    x: Option<f64> = .None
+    y: Option<f64> = .None
+    screenId: Option<str> = .None
+    revision: bool = false
+    frameId: Option<str> = .None
+    onWinner: bool = false
+}
+
+@derive(std.Json)
+pub struct Screen {
+    id: str
+    title: str
+    options: Vec<Choice>
+    changed: bool = false
+    revision: str = ""
+    history: Vec<Note> = []
+    previousFeedback: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct Answer {
+    id: str
+    pick: Option<str> = .None
+    note: str = ""
+    seen: bool = false
+    flagged: bool = false
+    carried: bool = false
+    decision: str = "pending"
+    feedback: Vec<Note> = []
+}
+
+@derive(std.Json)
+pub struct Review {
+    currentId: str = ""
+    draft: Option<Note> = .None
+    feedback: Vec<Note> = []
+    fullFlow: bool = false
+    outcome: str = ""
+    acknowledgeUnseen: bool = false
+}
+
+@derive(std.Json)
+pub struct Sheet {
+    answers: Vec<Answer>
+    review: Review
+}
+
+@derive(std.Json)
+pub struct Deck {
+    questions: Vec<Screen>
+    linked: bool = false
+    flowHistory: Vec<Note> = []
+}
+
+@derive(std.Json)
+pub struct Settings {
+    sidebar: bool = true
+    layout: str = "auto"
+    sync: bool = true
+    // Unset follows the system's Reduce Motion setting.
+    autoplay: Option<bool> = .None
+    looping: bool = true
+}
+
+@derive(std.Json)
+pub struct Input {
+    deck: Deck
+    answers: Vec<Answer>
+    layout: Option<Settings> = .None
+    review: Option<Review> = .None
+}
+
+@derive(std.Json)
+pub struct Event {
+    name: str
+    value: str = ""
+    index: u64 = 0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    uuid: str = ""
+}
+
+@derive(std.Json)
+pub struct Panel {
+    row: u64 = 0
+    option: u64 = 0
+    version: str = "current"
+    layout: str = ""
+    clean: bool = false
+    notes: bool = false
+    summary: bool = false
+    reveal: bool = false
+    pin: bool = false
+    px: f64 = 0.5
+    py: f64 = 0.5
+    marker: str = ""
+    prior: Option<u64> = .None
+    modal: str = ""
+    save: bool = false
+    preferences: bool = false
+    send: bool = false
+}
+
+pub struct Window {
+    deck: Deck
+    sheet: Sheet
+    layout: Settings
+    panel: Panel = Panel {}
+    reopen: bool = false
+    keep: bool = false
+    output: str = ""
+}
+
+priv fn start(data: str) -> Window fails { std.json.Bad, std.Malformed } {
+    let input = std.json.decode<Input>(data)?
+    let questions = input.deck.questions
+    if questions.is_empty() || questions.len() != input.answers.len() { fail std.Malformed { at: 0 } }
+    let first: u64 = 0
+    let changed = false
+    for i in 0..questions.len() {
+        let q = questions[i]
+        if q.options.is_empty() || q.id != input.answers[i].id { fail std.Malformed { at: i } }
+        if q.changed && !changed { first = i; changed = true }
+        if input.review is .Some(r) {
+            if r.currentId == q.id { first = i; changed = true }
+        }
+    }
+    let meta = input.review.clone().unwrap_or(Review {})
+    let w = Window {
+        deck: input.deck.clone()
+        sheet: Sheet { answers: input.answers.clone(), review: move meta }
+        layout: input.layout.clone().unwrap_or(Settings {})
+    }
+    visit(mut w, first)
+    if w.sheet.review.draft is .Some(f) {
+        let target = f.optionId.clone().unwrap_or("")
+        w.panel.notes = true
+        for i in 0..questions[first].options.len() {
+            if target == questions[first].options[i].id { w.panel.option = i }
+        }
+    }
+    w.panel.save = false
+    return move w
+}
+
+priv fn visible(w: Window, i: u64) -> bool {
+    let a = w.sheet.answers[i]
+    !w.deck.linked || w.sheet.review.fullFlow || !a.carried || a.flagged
+}
+
+priv fn visit(mut w: Window, i: u64) {
+    if i >= w.deck.questions.len() { return }
+    if !visible(w, i) { w.sheet.review.fullFlow = true }
+    let q = w.deck.questions[i]
+    w.sheet.review.currentId = q.id.clone()
+    let pick = w.sheet.answers[i].pick
+    let choice: u64 = 0
+    for j in 0..q.options.len() {
+        if pick is .Some(id) {
+            if q.options[j].id == id { choice = j; break }
+        } else if q.options[j].previous is .Some(_) { choice = j; break }
+    }
+    w.panel = Panel { row: i, option: choice, notes: w.panel.notes, save: true }
+}
+
+@derive(std.Json)
+pub struct Row {
+    index: u64
+    visible: bool
+    status: str
+    selected: Option<u64> = .None
+    blocked: bool
+    unseen: bool
+    requests: bool
+}
+
+priv fn requests(items: Vec<Note>) -> bool {
+    for f in items { if f.kind == "request" { return true } }
+    false
+}
+
+priv fn changes(a: Answer) -> bool { !a.note.trim().is_empty() || requests(a.feedback) }
+
+priv fn describe(q: Screen, a: Answer, picked: Option<u64>) -> str {
+    if a.flagged { return "Flagged" }
+    if a.decision == "rejected" { return "Rejected" }
+    if a.decision == "revise" { return "Revise" }
+    if a.decision == "approve-with-changes" { return "With changes" }
+    if changes(a) { return "Changes requested" }
+    if a.carried { return "Approved earlier" }
+    if q.options.len() > 1 && picked is .Some(i) { return "Selected · ${q.options[i].label}" }
+    if a.decision == "approved" { return "Approved" }
+    if q.revision == "approved" { return "Approval removed" }
+    if q.revision == "changed" { return "Changed since approval" }
+    if q.revision == "new" { return "New screen" }
+    if q.revision == "open" { return "Still open" }
+    if !a.seen { return "Unseen" }
+    if q.options.len() > 1 { return "No selection" }
+    "Viewed"
+}
+
+@derive(std.Json)
+pub struct Scene {
+    sheet: Sheet
+    layout: Settings
+    panel: Panel
+    rows: Vec<Row>
+    approval: str
+    sendable: bool
+    previousPins: Vec<u64>
+    tools: Vec<Control>
+    help: Vec<Shortcut>
+}
+
+priv fn scene(w: Window) -> Scene {
+    let rows: Vec<Row> = []
+    let blocked = false
+    let unseen = false
+    let edits = requests(w.sheet.review.feedback)
+    for i in 0..w.sheet.answers.len() {
+        let a = w.sheet.answers[i]
+        let q = w.deck.questions[i]
+        let selected: Option<u64> = .None
+        if a.pick is .Some(id) {
+            for j in 0..q.options.len() { if q.options[j].id == id { selected = .Some(j) } }
+        }
+        let issue = a.flagged || a.decision == "rejected" || a.decision == "revise" ||
+            (q.options.len() > 1 && selected is .None)
+        let missing = !a.seen && !a.carried
+        blocked = blocked || issue
+        unseen = unseen || missing
+        edits = edits || changes(a)
+        rows.push(Row { index: i, visible: visible(w,i), status: describe(q,a,selected),
+            selected: selected, blocked: issue, unseen: missing, requests: changes(a) })
+    }
+    let approval = if edits { "approve-with-changes" } else { "approved" }
+    let r = w.sheet.review
+    let sendable = r.draft is .None && (r.outcome == "revise" || r.outcome == "feedback" ||
+        (r.outcome == approval && !blocked && (!unseen || r.acknowledgeUnseen)))
+    let prior: Vec<u64> = []
+    let q = w.deck.questions[w.panel.row]
+    for k in 0..q.history.len() { if locate(q,q.history[k]) is .Some(_) { prior.push(k) } }
+    Scene { sheet: w.sheet.clone(), layout: w.layout.clone(), panel: w.panel.clone(),
+        rows: move rows, approval: move approval, sendable: sendable, previousPins: move prior,
+        tools: toolbar(w), help: if w.panel.modal == "help" { guide() } else { [] } }
+}
+
+priv fn locate(q: Screen, f: Note) -> Option<(u64,bool)> {
+    if f.scope != "point" { return .None }
+    let .Some(frame) = f.frameId else { return .None }
+    let .Some(id) = f.optionId else { return .None }
+    for i in 0..q.options.len() {
+        let o = q.options[i]
+        if o.id != id && !(q.options.len() == 1 && f.onWinner) { continue }
+        if frame == o.frameId { return .Some((i,false)) }
+        if o.previous is .Some(p) { if p.frameId == frame { return .Some((i,true)) } }
+    }
+    .None
+}
+
+test "single screen" {
+    let w = start(r#"{"deck":{"questions":[{"id":"a","title":"A","options":[{"id":"b","label":"B","frameId":"f"}]}]},"answers":[{"id":"a"}]}"#)?
+    assert scene(w).rows[0].unseen
+}
+
+test "playback choices are device preferences and leave the review alone" {
+    let w = start(r#"{"deck":{"questions":[{"id":"a","title":"A","options":[{"id":"b","label":"B","frameId":"f"}]}]},"layout":{"layout":"split","sync":true},"answers":[{"id":"a"}]}"#)?
+    assert w.layout.autoplay is .None
+    assert w.layout.looping
+    handle_event(mut w,Event { name:"autoplay",index:0 })
+    assert !w.layout.autoplay.unwrap_or(true)
+    assert w.layout.looping && w.panel.preferences && !w.panel.save
+    handle_event(mut w,Event { name:"looping",index:0 })
+    assert !w.layout.looping && w.panel.preferences && !w.panel.save
+    handle_event(mut w,Event { name:"autoplay",index:1 })
+    assert w.layout.autoplay.unwrap_or(false) && !w.layout.looping
+    assert w.layout.layout == "split" && !w.sheet.answers[0].seen
+}
+
+test "approving requires resolving a choice and acknowledging unseen screens" {
+    let w = start(r#"{"deck":{"questions":[{"id":"a","title":"A","options":[{"id":"A","label":"A","frameId":"f"},{"id":"B","label":"B","frameId":"g"}]}]},"answers":[{"id":"a"}]}"#)?
+    handle_event(mut w,Event { name:"summary" })
+    handle_event(mut w,Event { name:"outcome",value:"approved" })
+    assert !scene(w).sendable
+    assert w.sheet.review.outcome == ""
+    handle_event(mut w,Event { name:"escape" })
+    handle_event(mut w,Event { name:"select",index:1 })
+    assert w.sheet.answers[0].decision == "approved"
+    handle_event(mut w,Event { name:"summary" })
+    let key = shortcut(w,"1","")
+    handle_event(mut w,key)
+    assert !scene(w).sendable
+    handle_event(mut w,Event { name:"ack" })
+    assert scene(w).sendable
+    handle_event(mut w,Event { name:"submit" })
+    assert w.panel.send
+}
+
+test "approvals are reversible and a pin survives deselection" {
+    let w = start(r#"{"deck":{"questions":[{"id":"a","title":"A","options":[{"id":"A","label":"A","frameId":"f"},{"id":"B","label":"B","frameId":"g"}]}]},"answers":[{"id":"a"}]}"#)?
+    handle_event(mut w,Event { name:"select",index:1 })
+    handle_event(mut w,Event { name:"pin" })
+    handle_event(mut w,Event { name:"place",index:1,x:0.5,y:0.6,uuid:"pin" })
+    handle_event(mut w,Event { name:"text",value:"Example" })
+    handle_event(mut w,Event { name:"store" })
+    handle_event(mut w,Event { name:"select",index:1 })
+    assert w.sheet.answers[0].decision == "pending"
+    assert w.sheet.answers[0].feedback[0].optionId.clone().unwrap_or("") == "B"
+    handle_event(mut w,Event { name:"delete",index:0 })
+    assert w.sheet.answers[0].feedback.is_empty()
+}

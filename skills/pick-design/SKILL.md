@@ -15,6 +15,8 @@ A deck is one review session. Mix any of these in it.
 - **Compare alternatives.** Draw 2–4 real alternatives on the same base. Give each a short, distinct label and a one-line trade-off in `cost`. The sidebar uses the label to identify the selection. Clicking a design or pressing its number previews it. **Select** and **Deselect** (`A`) change the saved choice. When you have a recommendation, mark one option `recommended: true` and give its reasoning in `rationale`. Keep recommendations out of titles, context, labels and chat so the user can reveal them on demand.
 - **Walk a flow.** Arrange every screen and state in one viewing order. **Next** and **Back** follow the visible sidebar rows. Keep related states together and use short section headings when the scenario changes. Use one option per step unless the user needs to choose between designs for that step.
 
+- **Review motion.** Use each animated PNG (`.png` or `.apng`) directly as the option's `image`. Keep the original frame timing, dimensions and scale. Match the timing of alternatives when possible so synchronized scrubbing compares equivalent moments. No extra deck fields or conversion are required.
+
 Ask purely nonvisual questions directly in chat.
 
 ## 2. Export frames and write the deck
@@ -79,7 +81,9 @@ Run this as a background command with the longest timeout available (for example
 node "<this skill's folder>/review.mjs" <path/to/deck.json>
 ```
 
-Tell the user in one short line that the review is open and `?` shows the keyboard controls. Don't paste the deck in chat. The optional Mac app opens automatically when installed. Otherwise the viewer uses the default browser. Use `--browser` to force it.
+Tell the user in one short line that the review is open and `?` shows the keyboard controls. Don't paste the deck in chat. On Apple Silicon with macOS 15 or later, `review.mjs` installs or updates the native app automatically for PNG, APNG and JPEG decks. Let open reviews finish. Other formats, unsupported systems and failed app updates use the browser. Use `--browser` for browser-only reviews or `--no-open` to serve without launching anything. Both skip installation.
+
+For animations, mention **K** to pause or resume and the timeline to scrub. If the user asks how to submit, **R** opens the summary, **1** approves, **2** requests revisions and **3** sends feedback only. **⌘ Enter** or **Ctrl Enter** sends the chosen outcome. Approval still requires resolving flags, rejections and missing selections. Only the reviewer can opt in to approving unseen screens with **U**. **⌘ K** searches actions in the native Mac app.
 
 Answers and unfinished feedback autosave to `<round>.answers.json`. On timeout or interruption, relaunch the same command without `--fresh` and tell the user it reopened. If validation fails, correct the deck first. Use `--fresh` only to deliberately discard progress. Wait for exit 0 and the submitted JSON on stdout. Never act on a draft with `submittedAt: null`.
 

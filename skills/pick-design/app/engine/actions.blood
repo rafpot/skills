@@ -1,0 +1,303 @@
+// The same action names are used by buttons, keyboard shortcuts and native tests.
+priv fn jump(mut w: Window, forward: bool, filter: str) {
+    let n = w.sheet.answers.len()
+    let cursor = w.panel.row
+    for _ in 0..n {
+        if forward && cursor + 1 == n && filter == "" { show_summary(mut w); return }
+        if !forward && cursor == 0 && filter == "" { return }
+        cursor = if forward { (cursor + 1) % n } else { (cursor + n - 1) % n }
+        if filter == "flag" && !w.sheet.answers[cursor].flagged { continue }
+        if filter == "changed" && !w.deck.questions[cursor].changed { continue }
+        if filter == "" && !visible(w,cursor) { continue }
+        visit(mut w,cursor)
+        return
+    }
+}
+
+priv fn show_summary(mut w: Window) {
+    w.panel.summary = true
+    w.panel.notes = false
+    w.panel.pin = false
+    w.panel.clean = false
+    w.sheet.review.outcome = ""
+    w.sheet.review.acknowledgeUnseen = false
+}
+
+priv fn set_scope(mut f: Note, value: str, q: Screen, j: u64, to: str) {
+    if f.revision || (value == "option" && j >= q.options.len()) { return }
+    if value != "point" { f.x = .None; f.y = .None }
+    f.optionId = if value == "option" || value == "point" { .Some(q.options[j].id.clone()) } else { .None }
+    f.to = if value == "transition" { .Some(to.clone()) } else { .None }
+    f.scope = value.clone()
+}
+
+priv fn draft(mut w: Window, move f: Note) {
+    w.keep = w.panel.notes
+    w.reopen = w.panel.summary
+    w.panel.summary = false
+    w.panel.clean = false
+    w.panel.notes = true
+    w.panel.pin = false
+    w.panel.marker = f.id.clone()
+    if f.scope != "flow" { w.panel.version = "current" }
+    if f.optionId is .Some(id) {
+        let opts = w.deck.questions[w.panel.row].options
+        for j in 0..opts.len() { if opts[j].id == id { w.panel.option = j } }
+    }
+    f.screenId = .Some(w.sheet.review.currentId.clone())
+    w.sheet.review.draft = .Some(move f)
+    w.panel.save = true
+}
+
+priv fn remove_note(mut notes: Vec<Note>, id: str) {
+    for i in 0..notes.len() {
+        if notes[i].id == id { let _ = notes.remove(i) ?? Note {}; return }
+    }
+}
+
+priv fn store_note(mut notes: Vec<Note>, f: Note) {
+    for i in 0..notes.len() {
+        if notes[i].id == f.id { notes[i] = f.clone(); return }
+    }
+    notes.push(f.clone())
+}
+
+priv fn edit(mut w: Window, e: Event) {
+    let .Some(f) = w.sheet.review.draft.clone() else { return }
+    let i = w.panel.row
+    let action = e.name
+    if action == "text" { f.text = e.value.clone() }
+    else if action == "kind" && !f.revision { f.kind = e.value.clone() }
+    else if action == "scope" {
+        let next = if i + 1 < w.deck.questions.len() { w.deck.questions[i+1].id.clone() } else { "" }
+        if e.value == "transition" && next.is_empty() { return }
+        set_scope(mut f,e.value,w.deck.questions[i],e.index,next)
+    } else if action == "discard" || action == "close" || action == "store" || action == "escape" {
+        let close = action == "close" || action == "escape"
+        let empty = f.text.trim().is_empty()
+        if action == "store" && empty { return }
+        if !empty && action != "discard" {
+            let a = w.sheet.answers[i].clone()
+            if f.revision {
+                a.carried = false
+                a.pick = .None
+                a.decision = if w.deck.questions[i].options.len() > 1 { "rejected" } else { "pending" }
+            }
+            if f.id == "legacy" { a.note = "" }
+            f.screenId = .None
+            f.revision = false
+            if f.scope == "flow" {
+                remove_note(mut a.feedback,f.id)
+                store_note(mut w.sheet.review.feedback,f)
+            } else {
+                remove_note(mut w.sheet.review.feedback,f.id)
+                store_note(mut a.feedback,f)
+                if f.kind == "request" && a.decision.starts_with("approve") {
+                    a.carried = false
+                    a.decision = "pending"
+                }
+            }
+            if !changes(a) && a.decision == "approve-with-changes" { a.decision = "approved" }
+            w.sheet.answers[i] = move a
+        }
+        w.sheet.review.draft = .None
+        w.panel.notes = w.keep && !close
+        w.panel.marker = ""
+        if w.reopen { show_summary(mut w) }
+        w.panel.save = true
+        return
+    } else { return }
+    w.sheet.review.draft = .Some(move f)
+    w.panel.save = true
+}
+
+priv fn decide(mut w: Window, name: str, j: u64) {
+    let i = w.panel.row
+    let opts = w.deck.questions[i].options
+    let a = w.sheet.answers[i].clone()
+    if name == "flag" {
+        a.flagged = !a.flagged
+        if a.carried && !a.flagged { w.sheet.review.fullFlow = true }
+    } else {
+        a.carried = false
+        if name == "revise" {
+            a.decision = "pending"
+        } else if name == "select" && opts.len() > 1 && j < opts.len() {
+            let id = opts[j].id
+            w.panel.option = j
+            a.pick = if a.pick.clone().unwrap_or("") == id { .None } else { .Some(id.clone()) }
+            a.decision = if a.pick is .Some(_) && !changes(a) { "approved" } else { "pending" }
+        } else if name == "approve" && (opts.len() == 1 || a.pick is .Some(_)) {
+            if a.decision.starts_with("approve") {
+                a.decision = "pending"
+                if opts.len() == 1 { a.pick = .None }
+            } else { a.decision = if changes(a) { "approve-with-changes" } else { "approved" } }
+        } else { return }
+    }
+    w.sheet.answers[i] = move a
+    w.panel.save = true
+}
+
+priv fn handle_event(mut w: Window, e: Event) {
+    w.panel.save = false
+    w.panel.send = false
+    w.panel.preferences = false
+    let i = w.panel.row
+    let j = e.index
+    let name = e.name
+    if name == "loaded" {
+        if i == j && w.panel.version != "before" && !w.sheet.answers[i].seen {
+            w.sheet.answers[i].seen = true
+            w.panel.save = true
+        }
+        return
+    }
+    if name == "save" { w.panel.save = true; return }
+    if name == "modal" { w.panel.modal = e.value.clone(); return }
+    if name == "escape" && !w.panel.modal.is_empty() { w.panel.modal = ""; return }
+    if w.sheet.review.draft is .Some(_) { edit(mut w,e); return }
+    if name == "escape" {
+        if w.panel.pin { w.panel.pin = false }
+        else if w.panel.notes { w.panel.notes = false; w.panel.marker = ""; w.panel.prior = .None }
+        else if w.panel.summary { w.panel.summary = false }
+        else if w.panel.clean { w.panel.clean = false }
+        else if w.panel.version != "current" { w.panel.version = "current" }
+        else { w.panel.layout = "" }
+        return
+    }
+    if name == "go" { visit(mut w,j); return }
+    if name == "summary" {
+        if w.panel.summary { w.panel.summary = false } else { show_summary(mut w) }
+        return
+    }
+    if name == "flow" {
+        draft(mut w, Note { id: e.uuid.clone(), scope: "flow" })
+        return
+    }
+    if w.panel.summary {
+        if name == "outcome" || name == "ack" {
+            let snapshot = scene(w)
+            let unseen = false
+            for row in snapshot.rows {
+                if row.blocked && (name == "ack" || e.value.starts_with("approve")) { return }
+                if row.unseen { unseen = true }
+            }
+            if name == "outcome" { w.sheet.review.outcome = e.value.clone() }
+            if name == "ack" && unseen { w.sheet.review.acknowledgeUnseen = !w.sheet.review.acknowledgeUnseen }
+        }
+        if name == "submit" { w.panel.send = scene(w).sendable }
+        if name == "manage" { w.panel.notes = true; w.panel.summary = false }
+        return
+    }
+    let n = w.deck.questions[i].options.len()
+    let k = w.panel.option
+    if w.panel.pin && name != "pin" && name != "place" && name != "cursor" &&
+        name != "next" && name != "prev" { return }
+    if name == "next" || name == "prev" { jump(mut w,name == "next","") }
+    else if name == "updates" { jump(mut w,e.value != "back","changed") }
+    else if name == "flagged" { jump(mut w,true,"flag") }
+    else if name == "filter" && w.deck.linked {
+        w.sheet.review.fullFlow = !w.sheet.review.fullFlow
+        if !visible(w,i) {
+            for r in 0..w.sheet.answers.len() { if visible(w,r) { visit(mut w,r); return } }
+            w.sheet.review.fullFlow = true
+        }
+        w.panel.save = true
+    } else if name == "rail" { w.layout.sidebar = !w.layout.sidebar; w.panel.preferences = true }
+    else if name == "sync" { w.layout.sync = !w.layout.sync; w.panel.preferences = true }
+    else if name == "autoplay" { w.layout.autoplay = .Some(j != 0); w.panel.preferences = true }
+    else if name == "looping" { w.layout.looping = j != 0; w.panel.preferences = true }
+    else if name == "clean" { w.panel.clean = !w.panel.clean; w.panel.notes = false }
+    else if name == "recommend" { w.panel.reveal = !w.panel.reveal; w.panel.clean = false }
+    else if name == "preview" && j < n && n > 1 {
+        w.panel.option = j
+        w.panel.layout = "focus"
+        if w.panel.version == "before" || w.deck.questions[i].options[j].previous is .None {
+            w.panel.version = "current"
+        }
+        w.panel.prior = .None
+    } else if name == "activate" && j < n { w.panel.option = j }
+    else if name == "all" {
+        w.panel.layout = e.value.clone()
+        w.panel.version = "current"
+    } else if name == "layout" {
+        w.layout.layout = e.value.clone()
+        w.panel.layout = ""
+        w.panel.version = "current"
+        w.panel.preferences = true
+    } else if name == "version" && w.deck.questions[i].options[k].previous is .Some(_) {
+        w.panel.version = e.value.clone()
+    } else if name == "prior" {
+        let q = w.deck.questions[i]
+        if j >= q.history.len() { return }
+        if locate(q,q.history[j]) is .Some(target) {
+            w.panel.option = target.0
+            w.panel.version = if target.1 { "before" } else { "current" }
+            w.panel.prior = .Some(j)
+            w.panel.layout = "focus"
+        }
+    } else if name == "notes" || name == "close" {
+        let q = w.deck.questions[i]
+        let a = w.sheet.answers[i]
+        if name == "notes" && !w.panel.notes &&
+            a.note.is_empty() && a.feedback.is_empty() && w.sheet.review.feedback.is_empty() &&
+            q.history.is_empty() && q.previousFeedback.is_empty() && w.deck.flowHistory.is_empty() {
+            draft(mut w,Note { id: e.uuid.clone() })
+            return
+        }
+        w.panel.clean = false
+        w.panel.notes = !w.panel.notes && name == "notes"
+        w.panel.marker = ""
+        w.panel.prior = .None
+    } else if w.panel.version == "before" && (name == "approve" || name == "pin") {
+        w.panel.version = "current"
+        return
+    } else if w.panel.version == "before" && name == "select" { return }
+    else if name == "revise" && w.sheet.answers[i].decision != "rejected" && w.sheet.answers[i].decision != "revise" {
+        draft(mut w, Note { id: e.uuid.clone(), kind: "request", revision: true })
+    } else if name == "approve" || name == "select" || name == "flag" || name == "revise" {
+        decide(mut w,name,j)
+    } else if name == "note" {
+        draft(mut w,Note { id: e.uuid.clone() })
+    } else if name == "legacy" {
+        draft(mut w,Note { id: "legacy", text: w.sheet.answers[i].note.clone() })
+    } else if name == "pin" {
+        w.panel.pin = !w.panel.pin
+        w.panel.px = 0.5
+        w.panel.py = 0.5
+        w.panel.notes = false
+        w.panel.clean = false
+        w.panel.prior = .None
+    } else if (name == "place" || name == "cursor") && w.panel.pin && j < n {
+        w.panel.px = e.x.clamp(0.0,1.0)
+        w.panel.py = e.y.clamp(0.0,1.0)
+        w.panel.option = j
+        if name == "place" {
+            let id = w.deck.questions[i].options[j].id.clone()
+            draft(mut w,Note { id: e.uuid.clone(), scope: "point", x: .Some(w.panel.px),
+                y: .Some(w.panel.py), optionId: .Some(move id) })
+        }
+    } else if name == "delete" || name == "edit" || name == "locate" {
+        let flow = e.value == "flow"
+        let list = if flow { w.sheet.review.feedback.clone() } else { w.sheet.answers[i].feedback.clone() }
+        if j >= list.len() { return }
+        if name == "edit" { draft(mut w,list[j].clone()) }
+        else if name == "delete" {
+            if flow { remove_note(mut w.sheet.review.feedback,list[j].id) }
+            else {
+                let a = w.sheet.answers[i].clone()
+                remove_note(mut a.feedback,list[j].id)
+                if !changes(a) && a.decision == "approve-with-changes" { a.decision = "approved" }
+                w.sheet.answers[i] = move a
+            }
+            w.panel.save = true
+        } else {
+            let id = list[j].optionId.clone().unwrap_or("")
+            for t in 0..n { if w.deck.questions[i].options[t].id == id { w.panel.option = t } }
+            w.panel.marker = list[j].id.clone()
+            w.panel.notes = e.value != "show"
+            if e.value == "show" { w.panel.layout = "focus" }
+            w.panel.clean = false
+        }
+    }
+}

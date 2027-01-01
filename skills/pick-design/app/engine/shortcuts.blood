@@ -1,0 +1,69 @@
+priv fn shortcut(w: Window, key: str, uuid: str) -> Event {
+    let i = w.panel.row
+    let n = w.deck.questions[i].options.len()
+    let j = w.panel.option
+    let e = Event { name: "", index: j, uuid: uuid.clone() }
+    if key == "esc" { e.name = "escape"; return move e }
+    if key == "send" { e.name = if w.panel.summary { "submit" } else { "store" }; return move e }
+    if w.sheet.review.draft is .Some(_) { return move e }
+    if key == "?" || key == "g" {
+        e.name = "modal"
+        e.value = if key == "g" { "jump" } else { "help" }
+    } else if w.panel.summary {
+        if key == "left" || key == "r" { e.name = "summary" }
+        if key == "n" { e.name = "flow" }
+        if key == "c" { e.name = "manage" }
+        if key == "1" || key == "2" || key == "3" {
+            e.name = "outcome"
+            e.value = if key == "1" { scene(w).approval } else if key == "2" { "revise" } else { "feedback" }
+        }
+        if key == "u" { e.name = "ack" }
+        if key == "j" || key == "i" {
+            let snapshot = scene(w)
+            for row in snapshot.rows {
+                if (key == "j" && row.blocked) || (key == "i" && row.unseen) {
+                    e.name = "go"
+                    e.index = row.index
+                    break
+                }
+            }
+        }
+    } else if key == "[" || key == "]" {
+        e.name = "preview"
+        e.index = if key == "[" { (j+n-1)%n } else { (j+1)%n }
+    } else if key == "d" {
+        e.name = "version"
+        e.value = match w.panel.version {
+            "current" => "before"
+            "before" => "both"
+            _ => "current"
+        }
+    } else if key == "." || key == "," {
+        e.name = "updates"
+        e.value = if key == "," { "back" } else { "" }
+    } else if key.len() == 1 && key.byte(0) >= 49 && key.byte(0) <= 57 {
+        e.name = "preview"
+        e.index = key.byte(0).to_u64() - 49
+    } else {
+        e.name = match key {
+            "left" => "prev"
+            "right" => "next"
+            "enter" => "next"
+            "r" => "summary"
+            "p" => "pin"
+            "t" => "rail"
+            "u" => "filter"
+            "l" => "flag"
+            "j" => "flagged"
+            "y" => "sync"
+            " " => "clean"
+            "a" => if n > 1 { "select" } else { "approve" }
+            "c" => "notes"
+            "n" => "note"
+            "x" => "revise"
+            "m" => "recommend"
+            _ => ""
+        }
+    }
+    move e
+}

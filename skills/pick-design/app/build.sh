@@ -1,26 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds the optional macOS window for pick-design (needs Xcode command line tools / Swift).
+# Builds the native Blood reviewer and its macOS host.
 # The app goes into ~/Library/Application Support/PickDesign/ by default, outside the skill
-# folder, so updating the skill doesn't delete it. review.mjs looks there first.
+# folder. Published versions use install.mjs to install the prebuilt app.
 # Override with: PICK_DESIGN_APP_DIR=/some/dir bash build.sh
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="${PICK_DESIGN_APP_DIR:-$HOME/Library/Application Support/PickDesign}"
-APP_DIR="$BUILD_DIR/Pick Design.app"
+mkdir -p "$BUILD_DIR"
+tmp="$(mktemp -d "$BUILD_DIR/.build.XXXXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+source "$SCRIPT_DIR/compiler.sh"
+APP_DIR="$tmp/Pick Design.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
-ICONSET_DIR="$(mktemp -d)/AppIcon.iconset"
+ICONSET_DIR="$tmp/AppIcon.iconset"
 
-rm -rf "$APP_DIR" "$ICONSET_DIR"
+
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 echo "Generating app icon..."
 swift "$SCRIPT_DIR/make-icon.swift" "$ICONSET_DIR"
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
-rm -rf "$ICONSET_DIR"
+
 
 echo "Writing Info.plist..."
 cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
@@ -45,11 +49,11 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0</string>
+  <string>2.1.0</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>5</string>
   <key>LSMinimumSystemVersion</key>
-  <string>13.0</string>
+  <string>15.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSAppTransportSecurity</key>
@@ -61,16 +65,29 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-echo "Compiling PickDesign..."
-swiftc \
-  -O \
-  -framework AppKit \
-  -framework WebKit \
-  "$SCRIPT_DIR/main.swift" \
-  -o "$MACOS_DIR/PickDesign"
-
-echo "Signing ad hoc..."
+echo "Building the Blood engine..."
+(cd "$SCRIPT_DIR/engine" && "$compiler" build review --release --emit staticlib \
+    --emit-header "$tmp/Review.h" -o "$tmp/libReview.a")
+echo "Compiling the Mac interface..."
+swiftc -O -target arm64-apple-macos15.0 -import-objc-header "$tmp/Review.h" \
+  "$SCRIPT_DIR"/{main,Engine,Studio,Media,Canvas,Workspace,Feedback,Commands}.swift \
+  "$tmp/libReview.a" -o "$MACOS_DIR/PickDesign"
+if [[ "${PICK_DESIGN_PACKAGE:-}" == 1 ]]; then
+  licenses="$RESOURCES_DIR/Licenses"
+  mkdir -p "$licenses/Blood"
+  cp "$SCRIPT_DIR/../../../LICENSE" "$licenses/"
+  cp "$(dirname "$compiler")"/{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} "$licenses/Blood/"
+fi
 codesign --force --deep -s - "$APP_DIR"
 codesign --verify --strict "$APP_DIR"
 
-echo "Built: $APP_DIR"
+# Keep the installed binary intact during compilation, including failed builds.
+destination="$BUILD_DIR/Pick Design.app"
+if [[ -d "$destination" ]]; then
+  swift -e 'import Foundation
+    let urls = CommandLine.arguments.suffix(2).map { URL(fileURLWithPath: $0) }
+    _ = try FileManager.default.replaceItemAt(urls[0], withItemAt:urls[1],options:.usingNewMetadataOnly)' "$destination" "$APP_DIR"
+else
+  mv "$APP_DIR" "$destination"
+fi
+echo "Built: $destination"

@@ -16,6 +16,11 @@ const icons = {
   target: 'M12 2v20 M2 12h20 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
   left: 'm10 5-7 7 7 7 M4 12h17',
   right: 'm14 5 7 7-7 7 M3 12h17',
+  play: 'M6 4v16l14-8z',
+  pause: 'M8 5v14M16 5v14',
+  sliders: 'M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M6 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M8 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  stepBack: 'M5 5v14M19 5 8 12l11 7z',
+  stepNext: 'M19 5v14M5 5l11 7-11 7z',
   down: 'm6 9 6 6 6-6',
   close: 'M6 6l12 12M18 6 6 18',
   plus: 'M12 5v14M5 12h14',
@@ -48,6 +53,7 @@ const ib = (action, label, symbol, shortcut, on = false) =>
   btn(action, label, symbol, shortcut, 'icon' + (on ? ' on' : ''));
 const divider = '<span class="divider"></span>';
 const tool = (html) => '<div class="tool">' + html + '</div>';
+const playback = createPlayback();
 const qNow = () => graph.byId.get(review.currentId);
 const answer = () => answers.get(review.currentId);
 const option = () => qNow().options[index];
@@ -149,7 +155,9 @@ window.addEventListener('pagehide', () => {
   }
 });
 function prefs() {
-  api('layout', settings).catch((err) => error('Layout could not be saved. ' + err.message));
+  const snapshot = { ...settings };
+  saveChain = saveChain.then(() => api('layout', snapshot, true))
+    .catch((err) => error('Preferences could not be saved. ' + err.message));
 }
 function postNative(type) {
   window.webkit?.messageHandlers?.pickDesign?.postMessage({ type });
@@ -650,6 +658,7 @@ async function presentGrid(sheet, batch) {
   sheet.classList.remove('pending');
   canvas.inert = false;
   canvas.removeAttribute('aria-busy');
+  playback.mount(batch, review.currentId, !!(pin || activePin || review.draft));
   measureAll(batch);
   placeCursor();
   if (activePin) revealActivePin();
@@ -1020,6 +1029,7 @@ function startDraft(kind, scope = 'screen', extra = {}) {
   persist();
 }
 function resumeDraft() {
+  playback.pause();
   if (document.body.classList.contains('clean')) clean(false);
   notesOpen = true;
   activePin = review.draft.scope === 'point' ? review.draft.id : null;
@@ -1165,6 +1175,7 @@ function openSummary() {
   $('notes').inert = true;
   activePin = null;
   views = [];
+  playback.mount([]);
   draw();
   $('summary').scrollTop = 0;
   $('summary').focus();
@@ -1204,6 +1215,7 @@ function renderSummary() {
     <div class="row wrap report-header">
       <div class="grow"><h1>Review summary</h1><p class="muted">${progress}</p></div>
       ${jumpToFirst(pending, 'Needs attention')}${jumpToFirst(unseen, 'Unseen')}
+      <small class="muted">1 Approve · 2 Revise · 3 Feedback · ${esc(sendKey)} Send</small>
     </div>
     <div class="box list">${lines}</div>
     <div class="row"><h2 class="grow">Flow feedback</h2>${btn('flow', 'Add feedback', 'plus', 'N', 'outline')}</div>
@@ -1219,10 +1231,10 @@ function renderSummary() {
       ${pending.length ? '<p class="warn">Resolve flags, revision requests and outstanding choices before approval. Check ' + esc(pending.map((a) => graph.byId.get(a.id).title).join(', ')) + '.</p>' : ''}
       ${unseen.length ? '<p class="warn">Unseen · ' + esc(unseen.map((a) => graph.byId.get(a.id).title).join(', ')) + '</p>' : ''}
       <div class="outcomes">
-        ${choice(approval, requests ? 'Approve designs with requested changes' : 'Approve these designs', pending.length)}
-        ${unseen.length && !pending.length ? '<label><input type="checkbox" id="ack">Include unseen screens in my approval</label>' : ''}
-        ${choice('revise', 'Revise and show me again')}
-        ${choice('feedback', 'Send feedback and keep approval open')}
+        ${choice(approval, requests ? '1  Approve designs with requested changes' : '1  Approve these designs', pending.length)}
+        ${unseen.length && !pending.length ? '<label><input type="checkbox" id="ack">U  Include unseen screens in my approval</label>' : ''}
+        ${choice('revise', '2  Revise and show me again')}
+        ${choice('feedback', '3  Send feedback and keep approval open')}
       </div>
       <div class="row wrap"><span class="muted grow">Your agent acts on every note and pin, even if you approve. New choices and flows come back for review.</span>
         ${btn('submit', 'Send review', 'check', sendKey, 'primary', 'id="send" disabled')}</div>
@@ -1264,11 +1276,23 @@ const shortcuts = [
     [
       ['Space', 'Distraction-free view'],
       ['V', 'Cycle layouts'],
+      ['B / I', 'Show all alternatives / focus next pane'],
+      ['O', 'Open in Paper'],
       ['D', 'Cycle Updated, Original and Compare'],
       ['Y', 'Synchronize scrolling and zoom'],
       ['+  −', 'Zoom design'],
       ['0 / F / Z', 'Fit / fit width / actual size'],
       ['Shift + arrows', 'Pan design'],
+    ],
+  ],
+  [
+    'Animations',
+    [
+      ['K / Shift K', 'Play or pause / replay'],
+      ['Shift A / Shift L', 'Toggle autoplay on open / loop playback'],
+      ['{ } / S', 'Step by frame / change speed'],
+      ['←  →', 'Step one frame on the timeline'],
+      ['Home / End', 'First / last frame on the timeline'],
     ],
   ],
   [
@@ -1281,6 +1305,9 @@ const shortcuts = [
       ['Enter', 'Place pin'],
       ['Esc', 'Save draft and close / exit view'],
       ['R', 'Review summary'],
+      ['1 / 2 / 3', 'In summary, approve / revise / feedback only'],
+      ['U', 'In summary, include unseen screens in approval'],
+      ['J / I', 'In summary, first blocker / first unseen screen'],
       ['⌘ / Ctrl + Enter', 'Save feedback or send chosen outcome'],
       ['?', 'Keyboard shortcuts'],
     ],
@@ -1366,6 +1393,10 @@ function doAction(action) {
   if (busy || done || !action) return;
   const [cmd, arg] = action.split(':'),
     i = Number(arg);
+  if (cmd === 'motion') {
+    if (!pin && !review.draft) playback.action(arg);
+    return;
+  }
   if (
     review.draft &&
     !['closeNotes', 'notes', 'discard', 'store', 'help', 'save'].includes(cmd)
@@ -1654,9 +1685,7 @@ document.addEventListener('keydown', (e) => {
       ? $('notes')
       : mobileRail
         ? $('rail')
-        : window.webkit?.messageHandlers?.pickDesign
-          ? document
-          : null;
+        : document;
   if (!container) return;
   const controls = [
     ...container.querySelectorAll('button,a[href],input,textarea,select,[tabindex="0"]'),
@@ -1664,18 +1693,43 @@ document.addEventListener('keydown', (e) => {
   if (!controls.length) return;
   const i = controls.indexOf(document.activeElement);
   e.preventDefault();
-  controls[(i + (e.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+  controls[i < 0 ? (e.shiftKey ? controls.length-1 : 0) : (i + (e.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
 });
 document.addEventListener('keydown', (e) => {
-  if (!deck || busy || done || e.isComposing || $('dialog').open || e.defaultPrevented) return;
+  if (!deck || busy || done || e.isComposing || e.defaultPrevented) return;
   const k = e.key.toLowerCase();
+  if ($('dialog').open) {
+    if ($('autoplay') && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (k === 'a' || k === 'l')) {
+      e.preventDefault();
+      if (!e.repeat) playback.action(k === 'a' ? 'autoplay' : 'looping');
+    }
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && k === 'enter') {
     e.preventDefault();
     if (review.draft) finishDraft(true);
     else if (summary) submit();
     return;
   }
+  if (review.draft && (e.ctrlKey || e.metaKey) && (k === 'escape' || (k === 'x' && e.shiftKey))) {
+    e.preventDefault();
+    if (!e.repeat) {
+      if (k === 'escape') doAction('discard');
+      else $('request')?.click();
+    }
+    return;
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (summary && ['1','2','3','u'].includes(k)) {
+    e.preventDefault();
+    if (e.repeat) return;
+    const option = k === 'u' ? $('ack') : $('summary').querySelectorAll('input[name=outcome]')[Number(k)-1];
+    if (option && !option.disabled) {
+      option.click();
+      option.scrollIntoView({block:'center'});
+    }
+    return;
+  }
   if (k === 'escape') {
     e.preventDefault();
     if (pin) doAction('cancelPin');
@@ -1692,7 +1746,38 @@ document.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (e.target.closest?.('input,select,textarea,[contenteditable]') || review.draft) return;
+  const timeline = e.target === $('timeline');
+  if ((!timeline && e.target.closest?.('input,select,textarea,[contenteditable]')) || review.draft) return;
+  if (!pin && e.shiftKey && (k === 'a' || k === 'l')) {
+    e.preventDefault();
+    if (!summary && !e.repeat && playback.available()) playback.action(k === 'a' ? 'autoplay' : 'looping');
+    return;
+  }
+  if (!summary && !pin && ['k','s','{','}'].includes(k) && playback.available()) {
+    e.preventDefault();
+    if (!e.repeat || ['{','}'].includes(k)) playback.action({
+      k:e.shiftKey ? 'replay' : 'play', s:'speed', '{':'back', '}':'next',
+    }[k]);
+    return;
+  }
+  if (!pin && k === 'i' && !summary && views.length > 1) {
+    e.preventDefault();
+    views[(pane + (e.shiftKey ? -1 : 1) + views.length) % views.length].box.focus();
+    return;
+  }
+  if (!pin && !summary && k === 'o') {
+    e.preventDefault();
+    if (!e.repeat) $('actions').querySelector('a[href]')?.click();
+    return;
+  }
+  if (summary && (k === 'j' || k === 'i')) {
+    e.preventDefault();
+    const items = graph.order.map(id => answers.get(id));
+    const first = k === 'j' ? approvalIssues(items,graph)[0] : items.find(needsViewing);
+    if (first) go(first.id);
+    return;
+  }
+  if (timeline && !e.shiftKey && (k.startsWith('arrow') || ['home','end','pageup','pagedown','enter'].includes(k))) return;
   if ([' ', 'enter'].includes(k) && e.target.closest?.('button,a')) return;
   if (pin && ['w', 'a', 's', 'd', 'enter'].includes(k)) {
     e.preventDefault();
@@ -1732,6 +1817,7 @@ document.addEventListener('keydown', (e) => {
         m: 'recommend',
         ' ': 'clean',
         v: 'cycleLayout',
+        b: qNow().options.length > 1 ? 'showAll' : null,
         d: 'versions',
         y: 'sync',
         '+': 'in',
@@ -1775,7 +1861,7 @@ async function init() {
   answers = new Map(data.answers.map((a) => [a.id, data.review ? a : freshAnswer(graph.byId.get(a.id), a)]));
   const first = graph.order.find((id) => !answers.get(id).seen);
   review = data.review || { currentId: changedIds[0] || first || graph.order[0], feedback: [] };
-  settings = { sidebar: true, layout: 'auto', sync: true, ...data.layout };
+  settings = { sidebar: true, layout: 'auto', sync: true, looping: true, ...data.layout };
   const hash = /^#q=(\d+)$/.exec(location.hash);
   if (hash && !review.draft) review.currentId = graph.order[Number(hash[1]) - 1] || review.currentId;
   if (deck.linked) review.fullFlow = !!review.fullFlow || !visibleOrder().includes(review.currentId);

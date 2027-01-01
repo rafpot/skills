@@ -36,7 +36,7 @@ This puts the skills in `~/.agents/skills/` (Codex and Gemini CLI) and symlinks 
 
 *For a single project, drop `-g`. If you pick individual skills, always include `rafpot-preferences`. Install `outside-review` with `build-tickets`, `research-panel` with `navigator` or `review-codebase`, and both `design-in-paper` and `pick-design` for design work.*
 
-On macOS, you can [install the optional Pick Design window](#pick-designs-optional-mac-app) with one more command. Otherwise reviews open in your browser.
+On a supported Mac, the first compatible review [installs Pick Design automatically](#pick-designs-optional-mac-app). Other systems use your browser.
 
 ### Or paste this into a new thread
 
@@ -62,7 +62,9 @@ Set up rafpot/skills (github.com/rafpot/skills) globally for all providers (Clau
      - `~/.gemini/config/skills/` (Antigravity / Gemini)
    - Confirm neither `claude plugin list --json` nor `codex plugin list --json` still lists `rafpot-skills`.
 
-4. Report what was removed, what version and skills are installed, confirm whether all providers match, and remind me to start new threads in T3 Code (or restart Claude Code / Codex) so the skills load.
+4. On macOS, run `node "$HOME/.agents/skills/pick-design/app/install.mjs"` from the verified install to sync Pick Design without opening it. Report its version or the browser fallback. Leave any open reviews alone.
+
+5. Report what was removed, what version and skills are installed, confirm whether all providers match, and remind me to start new threads in T3 Code (or restart Claude Code / Codex) so the skills load.
 ````
 
 ### Prerequisite: Matt Pocock's skills
@@ -76,7 +78,7 @@ npx -y skills add mattpocock/skills -g -a claude-code codex antigravity gemini-c
 
 ### Updating
 
-Run `/rafpot-update` in T3 Code, Claude Code or Codex—it updates your install, removes any retired skills, and gives you a short plain-English summary of what's new. Or run the same install command again directly:
+Run `/rafpot-update` in T3 Code, Claude Code or Codex. It updates your skills and the Pick Design Mac app, removes retired skills and summarizes what's new. You can also rerun the install command. Pick Design will check for the matching Mac app on your next review.
 
 ```bash
 npx -y skills add rafpot/skills -g -a claude-code codex antigravity gemini-cli -s '*' -y
@@ -232,7 +234,7 @@ Agents use it by themselves whenever something needs to be drawn: navigator sess
 
 Review a single Paper screen, choose alternatives or walk an entire journey in the same window. **Next** and the arrow keys follow the visible sidebar rows. Linked rounds keep unchanged approvals and open on new, changed or unresolved screens. Press `U` for the full flow. Click an alternative to preview it. Use **Select** or **Deselect** to change your choice. Pin feedback to a frame or use **Compare** to see the original and updated design together. Press `?` for shortcuts.
 
-`design-in-paper` opens the viewer in the optional Mac window or your browser. **Every submitted comment and pin gets addressed, even when you approve.** The **Request a change** checkbox is optional. Approval keeps your choices settled. The agent answers questions, verifies straightforward edits and shows new design choices or flows in Pick Design.
+`design-in-paper` opens the native Mac app or your browser. **Every submitted comment and pin gets addressed, even when you approve.** The **Request a change** checkbox is optional. Approval keeps your choices settled. The agent answers questions, verifies straightforward edits and shows new design choices or flows in Pick Design.
 
 [Try the demo and see all controls](skills/pick-design/README.md) · [Original comparison walkthrough](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0)
 
@@ -351,21 +353,16 @@ Your choices are saved in `~/.config/rafpot-skills/preferences.json`, and update
 
 ## pick-design's optional Mac app
 
-After the global install above, run this once in Terminal on macOS 13 or later.
+On **Apple Silicon with macOS 15 or later**, `/rafpot-update` installs Pick Design for you. If you update through a plugin or skills.sh, the next PNG, APNG or JPEG review does the same check. You need Node.js 22 or later. The Mac app comes prebuilt.
 
-```bash
-bash "$HOME/.agents/skills/pick-design/app/build.sh"
-```
-
-If you need Apple’s Command Line Tools, run `xcode-select --install`, finish the installer, then run the build command. Full Xcode is optional. Reviews also need Node.js 22 or later.
-
-The command builds `Pick Design.app` in `~/Library/Application Support/PickDesign/`. Your next review opens there automatically. The app survives skill updates. Existing app users get the redesigned viewer with the skill update alone. [More install options and shortcuts](skills/pick-design/README.md).
+The installer verifies the download from GitHub Releases, keeps your saved answers and waits for open reviews to finish. The app is ad-hoc signed and unnotarized. If installation or launch fails, the review opens in your browser. To always use the browser, set `PICK_DESIGN_BROWSER=1`. [Install details and shortcuts](skills/pick-design/README.md).
 
 ## Working on this repo
 
 See [AGENTS.md](AGENTS.md).
 - `scripts/link.sh` symlinks the skills into `~/.claude/skills` and `~/.agents/skills` for development.
 - `scripts/check.mjs` runs the checks.
+- For native changes, increase the app version and build number in `skills/pick-design/app/build.sh`. On Apple Silicon, run `node scripts/package-pick-design.mjs vX.Y.Z` with the upcoming skills tag, test the package and commit `app/release.json`. Keep the generated zip in the ignored build directory for the release script. Other releases reuse the existing download.
 - `scripts/release.sh` cuts a release.
 
 ## Credits

@@ -1,0 +1,83 @@
+@derive(std.Json)
+pub struct Control {
+    action: str
+    title: str
+    symbol: str
+    key: str = ""
+    on: bool = false
+    compact: bool = false
+}
+
+priv fn toolbar(w: Window) -> Vec<Control> {
+    let p = w.panel
+    let q = w.deck.questions[p.row]
+    let a = w.sheet.answers[p.row]
+    let many = q.options.len() > 1
+    let buttons: Vec<Control> = []
+    if p.pin {
+        buttons.push(Control { action: "place", title: "Place pin", symbol: "mappin", key:"Enter", on:true })
+        buttons.push(Control { action: "pin", title: "Cancel", symbol: "xmark", key:"Esc" })
+        return move buttons
+    }
+    if p.version == "before" {
+        buttons.push(Control { action: "current", title: "View updated design", symbol: "arrow.right" })
+        return move buttons
+    }
+    let approved = a.decision.starts_with("approve")
+    if !many || (a.pick is .Some(_) && changes(a)) {
+        let title = if approved { "Undo approval" } else if changes(a) { "Approve changes" } else { "Approve" }
+        buttons.push(Control { action:"approve",title:move title,symbol:"checkmark",on:approved,key:if many { "" } else { "A" } })
+    }
+    let undo = a.decision == "rejected" || a.decision == "revise"
+    let title = if many {
+        if undo { "Undo rejection" } else { "Reject all" }
+    } else if undo { "Undo revision" } else { "Request changes" }
+    buttons.push(Control { action:"revise",title:move title,symbol:if many { "xmark" } else { "pencil" },on:undo,key:"X" })
+    buttons.push(Control { action:"pin",title:"Pin",symbol:"mappin",key:"P" })
+    let count = a.feedback.len() + w.sheet.review.feedback.len() + (if a.note.is_empty() { 0 } else { 1 })
+    buttons.push(Control { action:"notes", title:if count > 0 { "Feedback · $count" } else { "Feedback" },
+        symbol:"text.bubble",on:p.notes,key:"C" })
+    buttons.push(Control { action:"flag",title:if a.flagged { "Remove flag" } else { "Flag for later" },
+        symbol:if a.flagged { "flag.fill" } else { "flag" },on:a.flagged,key:"L",compact:true })
+    for o in q.options {
+        if o.recommended {
+            buttons.push(Control { action:"recommend",title:if p.reveal { "Hide recommendation" } else { "Show recommendation" },
+                symbol:"sparkles",on:p.reveal,key:"M",compact:true })
+            break
+        }
+    }
+    move buttons
+}
+
+@derive(std.Json)
+pub struct Shortcut {
+    keys: str
+    action: str
+}
+
+priv fn guide() -> Vec<Shortcut> {
+    [
+        Shortcut { keys:"⌘ K", action:"Search all available actions, including while writing" }
+        Shortcut { keys:"R → 1 / 2 / 3", action:"Summary, then approve / revise / feedback only" }
+        Shortcut { keys:"J / I / U", action:"In summary, go to blocker / unseen / include unseen" }
+        Shortcut { keys:"⌘ Enter", action:"Save feedback or send chosen review outcome" }
+        Shortcut { keys:"⌘ Shift X / ⌘ Esc", action:"Toggle change request / discard draft" }
+        Shortcut { keys:"← →", action:"Previous and next screen" }
+        Shortcut { keys:"G / T / U", action:"Jump to screen / show sidebar / filter previous approvals" }
+        Shortcut { keys:"L / J", action:"Flag / next flag" }
+        Shortcut { keys:"1–9 / [ ]", action:"Preview options" }
+        Shortcut { keys:"A / X / M", action:"Approve or select / request changes / recommendation" }
+        Shortcut { keys:"V / I / Y", action:"Layout / next pane / sync zoom and pan" }
+        Shortcut { keys:"D / , .", action:"Compare versions / previous and next update" }
+        Shortcut { keys:"Space", action:"Distraction-free view" }
+        Shortcut { keys:"+ − / 0 F Z", action:"Zoom / fit, fit width, actual size" }
+        Shortcut { keys:"Shift arrows", action:"Pan design" }
+        Shortcut { keys:"K / Shift K / S", action:"Play or pause / replay / change speed" }
+        Shortcut { keys:"Shift A / Shift L", action:"Toggle autoplay on open / loop playback" }
+        Shortcut { keys:"{ } / Home End", action:"Step by frame / first and last frame" }
+        Shortcut { keys:"C / N / P", action:"Feedback / add note / place pin" }
+        Shortcut { keys:"W A S D / Enter", action:"Move pin (Shift for fine steps) / place" }
+        Shortcut { keys:"Esc", action:"Close or save nonempty feedback" }
+        Shortcut { keys:"O / B", action:"Open in Paper / show all alternatives" }
+    ]
+}

@@ -1,0 +1,41 @@
+// Each handle belongs to the window's main thread. No pointer into a Blood
+// allocation survives the call. A repeated copy never replays the action.
+@export("pd_open")
+pub fn open_window(input: [u8]) -> u64 {
+    let data = std.text.from_utf8_slice(input) ?? { return 0 }
+    let w = start(data) ?? { return 0 }
+    w.output = std.json.encode(scene(w))
+    let .Ok(handle) = std.hot.try_box_new(move w) else { return 0 }
+    handle
+}
+
+@export("pd_dispatch")
+pub fn dispatch(handle: u64, input: [u8]) -> u64 {
+    let data = std.text.from_utf8_slice(input) ?? { return 0 }
+    let event = std.json.decode<Event>(data) ?? { return 0 }
+    let .Some(w) = std.hot.try_box_take<Window>(handle) else { return 0 }
+    if event.name == "key" {
+        let command = shortcut(w,event.value,event.uuid)
+        handle_event(mut w,command)
+    } else { handle_event(mut w,event) }
+    w.output = std.json.encode(scene(w))
+    let count = w.output.len()
+    if std.hot.try_box_put(handle,move w) is .Some(_) { return 0 }
+    count
+}
+
+@export("pd_copy")
+pub fn copy_scene(handle: u64, mut output: [u8]) -> u64 {
+    let .Some(w) = std.hot.try_box_take<Window>(handle) else { return 0 }
+    let n = w.output.len()
+    if output.len() >= n {
+        for i in 0..n { output[i] = w.output.byte(i) }
+    }
+    if std.hot.try_box_put(handle,move w) is .Some(_) { return 0 }
+    n
+}
+
+@export("pd_close")
+pub fn close_window(handle: u64) {
+    let _ = std.hot.try_box_drop<Window>(handle)
+}

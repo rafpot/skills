@@ -1,7 +1,9 @@
 import AppKit
 import Darwin
 import Foundation
-import WebKit
+import SwiftUI
+
+private let testMode = ProcessInfo.processInfo.environment["PICK_DESIGN_TEST_CONTROL_DIR"] != nil
 
 struct ReviewSession: Codable, Equatable {
     let id: String
@@ -39,6 +41,9 @@ func sessionsDirectoryURL() -> URL {
     if let override = ProcessInfo.processInfo.environment["PICK_DESIGN_SESSIONS_DIR"], !override.isEmpty {
         return URL(fileURLWithPath: override, isDirectory: true)
     }
+    if let root = ProcessInfo.processInfo.environment["PICK_DESIGN_TEST_CONTROL_DIR"] {
+        return URL(fileURLWithPath: root, isDirectory:true).appendingPathComponent("sessions")
+    }
     return FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library", isDirectory: true)
         .appendingPathComponent("Application Support", isDirectory: true)
@@ -69,7 +74,46 @@ func isLocalSessionURL(_ url: URL, port: Int) -> Bool {
 final class ReviewWindow: NSWindow {
     weak var reviewController: ReviewWindowController?
 
+    // Test views are rendered into memory. Even an implicit AppKit request
+    // to show the window must never put it on a desktop or another display.
+    override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        guard !testMode || place == .out else { return }
+        super.order(place,relativeTo:otherWin)
+    }
+
+    private func commandKey(_ event:NSEvent) -> Bool {
+        guard let studio = reviewController?.studio else { return false }
+        let mods = event.modifierFlags
+        guard (mods.contains(.command) || mods.contains(.control)) && !mods.contains(.option) else { return false }
+        if [36,76].contains(event.keyCode) { return studio.key("send") }
+        if event.keyCode == 53 { return studio.key("discard") }
+        let k = event.charactersIgnoringModifiers?.lowercased()
+        if k == "k" { return studio.key("commands") }
+        if k == "x" && mods.contains(.shift) { return studio.key("request") }
+        return false
+    }
+    override func sendEvent(_ event:NSEvent) {
+        if event.type == .keyDown, let studio = reviewController?.studio {
+            if commandKey(event) { return }
+            let mods = event.modifierFlags
+            let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            let code = event.keyCode
+            let key = [123:"left",124:"right",125:"down",126:"up",36:"enter",76:"enter",53:"esc",115:"home",119:"end"][Int(code)] ?? chars
+            let editing = studio.hasDraft || !studio.p.modal.isEmpty
+            let command = mods.contains(.command) || mods.contains(.control)
+            if event.isARepeat && !editing && !command && !mods.contains(.option) && !studio.p.pin &&
+               mods.contains(.shift) && ["a","l"].contains(key) { return }
+            if !studio.p.modal.isEmpty && ["esc","up","down","enter"].contains(key),
+               studio.key(key) { return }
+            let standard = (key == " " || key == "enter") && firstResponder !== contentView && firstResponder !== self && !studio.p.pin
+            if !command && !mods.contains(.option) && (!editing || key == "esc") && !standard,
+               studio.key(key, shift:mods.contains(.shift)) { return }
+        }
+        super.sendEvent(event)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if commandKey(event) { return true }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let cmdOnly = mods == .command || mods == [.command, .shift]
         if cmdOnly, let chars = event.charactersIgnoringModifiers {
@@ -91,187 +135,100 @@ final class ReviewWindow: NSWindow {
 }
 
 @MainActor
-final class ReviewWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class ReviewWindowController: NSWindowController, NSWindowDelegate {
     let session: ReviewSession
-    let webView: WKWebView
+    var studio: Studio?
     var isSubmitting = false
     var didSubmit = false
     var onClose: ((ReviewWindowController) -> Void)?
     var onSubmitted: ((ReviewWindowController) -> Void)?
-
-    private var autoCloseWorkItem: DispatchWorkItem?
-    private let scriptHandlerName = "pickDesign"
+    private var task: Task<Void,Never>?
 
     init(session: ReviewSession, frame: NSRect) {
         self.session = session
-
-        let contentController = WKUserContentController()
-        let config = WKWebViewConfiguration()
-        config.userContentController = contentController
-        config.websiteDataStore = .nonPersistent()
-
-        let wv = WKWebView(frame: NSRect(origin: .zero, size: frame.size), configuration: config)
-        wv.autoresizingMask = [.width, .height]
-        self.webView = wv
-
-        let win = ReviewWindow(
-            contentRect: frame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
+        let win = ReviewWindow(contentRect: frame,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         win.title = session.title.isEmpty ? "Pick Design" : session.title
-        win.minSize = NSSize(width: 720, height: 520)
-        win.backgroundColor = NSColor.windowBackgroundColor
+        win.minSize = NSSize(width:720,height:520)
+        if testMode {
+            win.isRestorable = false
+            win.ignoresMouseEvents = true
+            win.animationBehavior = .none
+        }
         win.isReleasedWhenClosed = false
-        win.contentView = wv
-
-        super.init(window: win)
-
+        super.init(window:win)
         win.reviewController = self
         win.delegate = self
-        wv.navigationDelegate = self
-        wv.uiDelegate = self
-        contentController.add(self, name: scriptHandlerName)
-
-        if let url = session.validatedURL {
-            wv.load(URLRequest(url: url))
-        }
+        reloadReview()
     }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func focusWebView() {
-        window?.makeFirstResponder(webView)
-    }
-
-    func zoomIn() {
-        webView.pageZoom = min(maxPageZoom, (webView.pageZoom + zoomStep).rounded(toPlaces: 2))
-    }
-
-    func zoomOut() {
-        webView.pageZoom = max(minPageZoom, (webView.pageZoom - zoomStep).rounded(toPlaces: 2))
-    }
-
-    func resetZoom() {
-        webView.pageZoom = 1.0
-    }
-
+    required init?(coder: NSCoder) { fatalError() }
     func reloadReview() {
-        if let url = session.validatedURL {
-            webView.load(URLRequest(url: url))
+        guard let url = session.validatedURL, !isSubmitting, !didSubmit else { return }
+        task?.cancel()
+        let previous = studio
+        studio = nil
+        window?.contentView = NSHostingView(rootView:ProgressView("Opening review…").frame(maxWidth:.infinity,maxHeight:.infinity))
+        task = Task { [weak self] in
+            await previous?.drain()
+            previous?.close()
+            do {
+                let server = try LocalReview(url)
+                let data = try await server.get("/api/state?native=1")
+                guard let self, !Task.isCancelled else { server.finish(); return }
+                let studio = try Studio(server,data:data)
+                self.studio = studio
+                self.updateVisibility()
+                studio.submitting = { [weak self] active in self?.isSubmitting = active }
+                studio.submitted = { [weak self] in
+                    guard let self else { return }
+                    self.didSubmit = true
+                    self.onSubmitted?(self)
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.9) { [weak self] in self?.window?.close() }
+                }
+                let host = NSHostingView(rootView:Workspace(model:studio))
+                host.sizingOptions = []
+                self.window?.contentView = host
+                if testMode { host.layoutSubtreeIfNeeded() }
+                self.focusReview()
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.window?.contentView = NSHostingView(rootView:VStack(spacing:12) {
+                    Text("Couldn't open this review").font(.headline)
+                    Text(error.localizedDescription)
+                    Button("Open in browser") { NSWorkspace.shared.open(url) }.keyboardShortcut(.defaultAction)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity))
+            }
         }
     }
-
+    func focusReview() { if let view = window?.contentView { window?.makeFirstResponder(view) } }
+    func zoomIn() { studio?.pageZoom = min(maxPageZoom,(studio?.pageZoom ?? 1)+zoomStep) }
+    func zoomOut() { studio?.pageZoom = max(minPageZoom,(studio?.pageZoom ?? 1)-zoomStep) }
+    func resetZoom() { studio?.pageZoom = 1 }
     func saveWindowFrame() {
-        guard let frame = window?.frame else { return }
-        UserDefaults.standard.set(NSStringFromRect(frame), forKey: lastFrameDefaultsKey)
+        guard let frame = window?.frame, !testMode else { return }
+        UserDefaults.standard.set(NSStringFromRect(frame),forKey:lastFrameDefaultsKey)
     }
-
-    func scheduleCloseAfterSubmit(delay: TimeInterval = 0.9) {
-        didSubmit = true
-        autoCloseWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            self?.window?.close()
+    func windowDidResize(_ notification:Notification) { saveWindowFrame() }
+    func windowDidMove(_ notification:Notification) { saveWindowFrame() }
+    func windowDidChangeOcclusionState(_ notification:Notification) { updateVisibility() }
+    private func updateVisibility() {
+        if !testMode, let window { studio?.assets.clock.setVisible(window.occlusionState.contains(.visible)) }
+    }
+    func windowShouldClose(_ sender:NSWindow) -> Bool {
+        guard !isSubmitting else { return false }
+        if let studio, studio.status == "Saving…" {
+            Task { [weak self] in
+                await studio.drain()
+                if studio.status == "Saved" { self?.window?.performClose(nil) }
+            }
+            return false
         }
-        autoCloseWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        return true
     }
-
-    func cleanup() {
-        autoCloseWorkItem?.cancel()
-        autoCloseWorkItem = nil
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: scriptHandlerName)
-        webView.navigationDelegate = nil
-        webView.uiDelegate = nil
-    }
-
-    // MARK: - NSWindowDelegate
-
-    func windowDidResize(_ notification: Notification) {
+    func windowWillClose(_ notification:Notification) {
+        task?.cancel()
         saveWindowFrame()
-    }
-
-    func windowDidMove(_ notification: Notification) {
-        saveWindowFrame()
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        saveWindowFrame()
-        cleanup()
+        studio?.close()
         onClose?(self)
-    }
-
-    // MARK: - WKNavigationDelegate
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        focusWebView()
-    }
-
-    func webView(
-        _ webView: WKWebView,
-        decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
-    ) {
-        guard let url = navigationAction.request.url else {
-            decisionHandler(.cancel)
-            return
-        }
-        if isLocalSessionURL(url, port: session.port) {
-            decisionHandler(.allow)
-            return
-        }
-        if url.scheme == "http" || url.scheme == "https" {
-            NSWorkspace.shared.open(url)
-        }
-        decisionHandler(.cancel)
-    }
-
-    // MARK: - WKUIDelegate (handles target="_blank" external links like "Open in Paper")
-
-    func webView(
-        _ webView: WKWebView,
-        createWebViewWith configuration: WKWebViewConfiguration,
-        for navigationAction: WKNavigationAction,
-        windowFeatures: WKWindowFeatures
-    ) -> WKWebView? {
-        if let url = navigationAction.request.url,
-           (url.scheme == "http" || url.scheme == "https"),
-           !isLocalSessionURL(url, port: session.port)
-        {
-            NSWorkspace.shared.open(url)
-        }
-        return nil
-    }
-
-    // MARK: - WKScriptMessageHandler
-
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == scriptHandlerName,
-              let body = message.body as? [String: Any],
-              let type = body["type"] as? String
-        else {
-            return
-        }
-        if type == "submitting" {
-            isSubmitting = true
-        } else if type == "submit_failed" {
-            isSubmitting = false
-        } else if type == "submitted" {
-            isSubmitting = false
-            didSubmit = true
-            onSubmitted?(self)
-            scheduleCloseAfterSubmit(delay: 0.9)
-        }
-    }
-}
-
-private extension CGFloat {
-    func rounded(toPlaces places: Int) -> CGFloat {
-        let factor = pow(10.0, CGFloat(places))
-        return (self * factor).rounded() / factor
     }
 }
 
@@ -288,8 +245,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var testControlDir: URL?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
-        setupMenuBar()
+        if !testMode {
+            NSApp.setActivationPolicy(.regular)
+            setupMenuBar()
+        }
         ensureSessionsDirectory()
         startWatchingSessions()
         syncSessions(reopenClosed: true, activateIfOpened: true)
@@ -297,11 +256,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !testMode else { return false }
         syncSessions(reopenClosed: true, activateIfOpened: true)
         if !windowsBySessionId.isEmpty {
             for ctrl in windowsBySessionId.values {
                 ctrl.window?.makeKeyAndOrderFront(nil)
-                ctrl.focusWebView()
+                ctrl.focusReview()
             }
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -314,6 +274,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let pending = windowsBySessionId.values.compactMap(\.studio).filter { $0.sending || $0.status == "Saving…" }
+        if pending.isEmpty { return .terminateNow }
+        Task {
+            for studio in pending { await studio.drain() }
+            sender.reply(toApplicationShouldTerminate: pending.allSatisfy { $0.status == "Saved" })
+        }
+        return .terminateLater
+    }
     func applicationWillTerminate(_ notification: Notification) {
         pollTimer?.invalidate()
         testControlTimer?.invalidate()
@@ -409,7 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             knownSessionIds.remove(knownId)
             if let ctrl = windowsBySessionId[knownId] {
                 if !ctrl.isSubmitting && !ctrl.didSubmit && !submittedSessionIds.contains(knownId) {
-                    // Brief grace window in case a submit message from WKWebView is in flight
+                    // Allow a final response to arrive before closing the session.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak ctrl] in
                         guard let self, let ctrl else { return }
                         if !ctrl.isSubmitting && !ctrl.didSubmit && !self.submittedSessionIds.contains(knownId) {
@@ -422,12 +391,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         updateDockBadge(liveCount: liveSessions.count)
 
-        if openedAny && activateIfOpened {
+        if openedAny && activateIfOpened && !testMode {
             NSApp.activate(ignoringOtherApps: true)
         }
     }
 
     private func updateDockBadge(liveCount: Int) {
+        guard !testMode else { return }
         NSApp.dockTile.badgeLabel = liveCount > 0 ? "\(liveCount)" : nil
         NSApp.dockTile.display()
     }
@@ -446,6 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func frameForNewWindow() -> NSRect {
+        if testMode { return NSRect(x:0,y:0,width:1440,height:900) }
         var frame: NSRect
         if let savedStr = UserDefaults.standard.string(forKey: lastFrameDefaultsKey) {
             let saved = NSRectFromString(savedStr)
@@ -491,9 +462,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         windowsBySessionId[session.id] = ctrl
+        guard !testMode else { return }
         ctrl.showWindow(nil)
         ctrl.window?.makeKeyAndOrderFront(nil)
-        ctrl.focusWebView()
+        ctrl.focusReview()
     }
 
     // MARK: - Menu Bar
@@ -527,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fileItem.submenu = fileMenu
         mainMenu.addItem(fileItem)
 
-        // Edit menu (enables ⌘C, ⌘V, ⌘X, ⌘A, ⌘Z in WKWebView inputs/textareas)
+        // Standard text editing shortcuts for the note editor and screen search.
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -638,6 +610,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
+            guard NSApp.activationPolicy() == .prohibited, !NSApp.isActive,
+                  !NSApp.windows.contains(where: \.isVisible) else {
+                writeReply(["ok":false,"error":"The test host must stay hidden and inactive."])
+                continue
+            }
+
             switch action {
             case "state":
                 let wins: [[String: Any]] = windowsBySessionId.values.map { ctrl in
@@ -647,7 +625,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         "title": ctrl.window?.title ?? "",
                         "windowNumber": ctrl.window?.windowNumber ?? 0,
                         "isVisible": ctrl.window?.isVisible ?? false,
-                        "pageZoom": Double(ctrl.webView.pageZoom),
+                        "pageZoom": Double(ctrl.studio?.pageZoom ?? 1),
                         "frame": [Double(frame.origin.x), Double(frame.origin.y), Double(frame.width), Double(frame.height)],
                     ]
                 }
@@ -685,55 +663,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if op == "in" { target.zoomIn() }
                     else if op == "out" { target.zoomOut() }
                     else { target.resetZoom() }
-                    writeReply(["ok": true, "pageZoom": Double(target.webView.pageZoom)])
+                    writeReply(["ok": true, "pageZoom": Double(target.studio?.pageZoom ?? 1)])
                 } else {
                     writeReply(["ok": false, "error": "no matching window"])
                 }
 
-            case "eval_js":
-                let script = obj["script"] as? String ?? ""
-                let sessionId = obj["sessionId"] as? String
-                let target = sessionId.flatMap { windowsBySessionId[$0] } ?? windowsBySessionId.values.first
-                guard let target else {
-                    writeReply(["ok": false, "error": "no matching window"])
-                    continue
-                }
-                target.webView.evaluateJavaScript(script) { value, error in
-                    if let error {
-                        writeReply(["ok": false, "error": error.localizedDescription])
-                    } else {
-                        writeReply(["ok": true, "value": value ?? NSNull()])
+            case "review":
+                let id = obj["sessionId"] as? String
+                guard let controller = id.flatMap({ windowsBySessionId[$0] }) ?? windowsBySessionId.values.first,
+                      let studio = controller.studio else { writeReply(["ok":false,"error":"No review"]); continue }
+                if let key = obj["key"] as? String, let win = controller.window {
+                    let codes = ["left":123,"right":124,"down":125,"up":126,"enter":36,"esc":53,"home":115,"end":119]
+                    var mods: NSEvent.ModifierFlags = []
+                    if obj["shift"] as? Bool == true { mods.insert(.shift) }
+                    if obj["cmd"] as? Bool == true { mods.insert(.command) }
+                    let chars = key == "enter" ? "\r" : key
+                    if let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:mods,timestamp:ProcessInfo.processInfo.systemUptime,
+                        windowNumber:win.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,
+                        isARepeat:false,keyCode:UInt16(codes[key] ?? 0)) {
+                        if !mods.contains(.command) || !win.performKeyEquivalent(with:event) { win.sendEvent(event) }
                     }
                 }
-
-            case "snapshot":
-                let outPath = obj["path"] as? String ?? ""
-                let sessionId = obj["sessionId"] as? String
-                let target = sessionId.flatMap { windowsBySessionId[$0] } ?? windowsBySessionId.values.first
-                guard let target, !outPath.isEmpty else {
-                    writeReply(["ok": false, "error": "missing window or path"])
-                    continue
+                if let query = obj["query"] as? String { studio.query = query }
+                if let event = obj["event"], let bytes = try? JSONSerialization.data(withJSONObject:event),
+                   let command = try? JSONDecoder().decode(Command.self,from:bytes) { studio.run(command) }
+                if let index = obj["seek"] as? Int { studio.assets.clock.seek(index) }
+                if let visible = obj["windowVisible"] as? Bool { studio.assets.clock.setVisible(visible) }
+                controller.window?.contentView?.layoutSubtreeIfNeeded()
+                var reply: [String:Any] = [
+                    "ok":true, "row":studio.p.row, "option":studio.p.option, "summary":studio.p.summary,
+                    "count":studio.assets.clock.starts.count, "index":studio.assets.clock.index,
+                    "frames":studio.assets.clock.images.count, "loaded":studio.a.seen, "status":studio.status,
+                    "version":studio.p.version,"visible":studio.route.count,"pin":studio.p.pin,
+                    "draft":studio.hasDraft,"notes":studio.p.notes,"canSubmit":studio.state.sendable,
+                    "playing":studio.assets.clock.playing,"mode":studio.layoutMode,
+                    "autoplay":studio.state.layout.shouldAutoplay,"looping":studio.state.layout.looping,
+                    "elapsed":studio.assets.clock.elapsed,
+                    "modal":studio.p.modal,"outcome":studio.review.outcome,
+                    "ack":studio.review.acknowledgeUnseen,"ready":studio.assets.clock.images[studio.choice.imageUrl] != nil,
+                    "error":studio.failure ?? studio.assets.failure ?? studio.assets.clock.failure ?? ""
+                ]
+                func hasPreview(_ index: Int) -> Bool {
+                    guard studio.state.rows.indices.contains(index) else { return false }
+                    let option = studio.state.rows[index].selected ?? 0
+                    let key = studio.deck.questions[index].options[option].imageUrl
+                    return studio.assets.cachedThumbnail(key) != nil
                 }
-                target.webView.takeSnapshot(with: nil) { image, error in
-                    if let error {
-                        writeReply(["ok": false, "error": error.localizedDescription])
-                        return
-                    }
-                    guard let image,
-                          let tiff = image.tiffRepresentation,
-                          let rep = NSBitmapImageRep(data: tiff),
-                          let png = rep.representation(using: .png, properties: [:])
-                    else {
-                        writeReply(["ok": false, "error": "could not encode png"])
-                        return
-                    }
-                    do {
-                        try png.write(to: URL(fileURLWithPath: outPath), options: .atomic)
-                        writeReply(["ok": true, "path": outPath])
-                    } catch {
-                        writeReply(["ok": false, "error": error.localizedDescription])
+                reply["thumbnailReady"] = hasPreview(studio.p.row)
+                if let indices = obj["cachedRows"] as? [Int] { reply["cachedRows"] = indices.filter(hasPreview) }
+                if let path = obj["snapshot"] as? String, let view = controller.window?.contentView,
+                   let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) {
+                    view.cacheDisplay(in:view.bounds,to:rep)
+                    if let png = rep.representation(using:.png,properties:[:]) {
+                        try? png.write(to:URL(fileURLWithPath:path),options:.atomic)
+                        reply["snapshot"] = true
                     }
                 }
+                writeReply(reply)
 
             case "quit":
                 writeReply(["ok": true])
@@ -750,6 +736,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
+    if testMode && app.activationPolicy() != .prohibited {
+        guard app.setActivationPolicy(.prohibited) else { exit(1) }
+    }
     let delegate = AppDelegate()
     app.delegate = delegate
     app.run()

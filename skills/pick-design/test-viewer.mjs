@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { revisionFixture } from './test-rounds.mjs';
+import { checkMotion } from './test-animation.mjs';
 
 async function testRevisions(browser, startServer, example) {
   const file = revisionFixture(example);
@@ -461,8 +462,10 @@ async function testFeedback(browser, startServer, example) {
 export async function testViewer(startServer, example) {
   const playwright = createRequire(import.meta.url)('playwright');
   for (const engine of ['chromium', 'webkit']) {
-    const browser = await playwright[engine].launch();
+    const browser = await playwright[engine].launch({headless:true});
     try {
+      await checkMotion(browser, startServer, example);
+      console.log('Animated comparisons and keyboard submission passed in ' + engine);
       await testRevisions(browser, startServer, example);
       console.log('Linked rounds and restart passed in ' + engine);
       await testNavigation(browser, startServer, example);

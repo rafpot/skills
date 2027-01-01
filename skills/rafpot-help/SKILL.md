@@ -20,5 +20,5 @@ Print the table below verbatim. That is the entire reply—no intro, no extra li
 | **audio-briefing** | `/audio-briefing` *(or ask for an audio walkthrough)* | Turn reviews, investigations or plans into a conversational ElevenLabs MP3 with chapters. |
 | **rafpot-preferences** | `/rafpot-preferences` | Choose models, reasoning, reviewers and workload limits, including Conservative mode. |
 | **rafpot-reload** | `/rafpot-reload` *(or say you changed preferences / updated skills)* | Make a running thread pick up changed preferences or updated skills mid-run. |
-| **rafpot-update** | `/rafpot-update` | Update installed rafpot skills to the latest version. |
+| **rafpot-update** | `/rafpot-update` | Update rafpot skills and the Pick Design app on supported Macs. |
 | **rafpot-help** | `/rafpot-help` | Show this table of rafpot skills. |

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import { reviewOrder, routes, validateReview } from './model.mjs';
+import { freshAnswer, reviewOrder, routes, validateReview } from './model.mjs';
 import { frameSnapshot, linkRound, sameFrames } from './rounds.mjs';
+import { pngInfo, pngResponse } from './apng.mjs';
+import { appSupport, ensureApp } from './app/install.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,22 +13,11 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HTML_PATH = path.join(__dirname, 'review.html');
-// The optional macOS app. build.sh installs it into Application Support, outside the skill
-// folder, so plugin and skills.sh updates (which replace the skill folder) don't remove it.
-const APP_SUPPORT_DIR = path.join(os.homedir(), 'Library', 'Application Support', 'PickDesign');
-const APP_NAME = 'Pick Design.app';
-const APP_EXECUTABLE = 'PickDesign';
-const APP_BUNDLE_CANDIDATES = [
-  process.env.PICK_DESIGN_APP,
-  path.join(APP_SUPPORT_DIR, APP_NAME),
-  path.join(__dirname, 'app', 'build', APP_NAME),
-].filter(Boolean);
-const APP_BUNDLE_PATH =
-  APP_BUNDLE_CANDIDATES.find((p) => fs.existsSync(path.join(p, 'Contents', 'MacOS', APP_EXECUTABLE))) || null;
-const SESSIONS_DIR = process.env.PICK_DESIGN_SESSIONS_DIR || path.join(APP_SUPPORT_DIR, 'sessions');
+const SESSIONS_DIR = process.env.PICK_DESIGN_SESSIONS_DIR || path.join(appSupport, 'sessions');
 
 const MIME_TYPES = {
   '.png': 'image/png',
+  '.apng': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
@@ -36,23 +27,6 @@ const MIME_TYPES = {
 };
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
-
-function readPngDimensions(filePath) {
-  try {
-    const fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(24);
-    const bytesRead = fs.readSync(fd, buf, 0, 24, 0);
-    fs.closeSync(fd);
-    if (bytesRead === 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
-      const width = buf.readUInt32BE(16);
-      const height = buf.readUInt32BE(20);
-      if (width > 0 && height > 0) return { width, height };
-    }
-  } catch {
-    // Ignore; dimensions are optional layout hints
-  }
-  return null;
-}
 
 function printUsage() {
   console.error(
@@ -167,7 +141,7 @@ function loadAndValidateDeck(deckPathArg, source = false) {
 
   const deckDir = path.dirname(deckAbsPath);
   const imageMap = new Map();
-  const digests = new Map();
+  const files = new Map();
   const seenQuestionIds = new Set();
   let imageCounter = 0;
 
@@ -252,10 +226,14 @@ function loadAndValidateDeck(deckPathArg, source = false) {
         const ext = path.extname(resolvedImg).toLowerCase();
         const mimeType = MIME_TYPES[ext] ?? 'application/octet-stream';
         const imageKey = `img_${imageCounter++}${ext || ''}`;
-        const dims = ext === '.png' ? readPngDimensions(resolvedImg) : null;
-        if (!digests.has(resolvedImg)) digests.set(resolvedImg, digest(fs.readFileSync(resolvedImg)));
-        const hash = digests.get(resolvedImg);
-        imageMap.set(imageKey, { absPath: resolvedImg, mimeType, hash, mtimeMs: stat.mtimeMs });
+        if (!files.has(resolvedImg)) {
+          const bytes = fs.readFileSync(resolvedImg);
+          const dims = mimeType === 'image/png' ? pngInfo(bytes) : null;
+          files.set(resolvedImg, { absPath: resolvedImg, mimeType, hash: digest(bytes), dims, mtimeMs: stat.mtimeMs });
+        }
+        const file = files.get(resolvedImg);
+        const { hash, dims } = file;
+        imageMap.set(imageKey, file);
 
         const scale = frame.scale ?? 1;
         if (!Number.isFinite(scale) || scale <= 0)
@@ -492,8 +470,8 @@ function writeSessionFile(session) {
   return sessionPath;
 }
 
-function openNativeAppOrFallback(url, onFallback) {
-  const child = spawn('open', ['-a', APP_BUNDLE_PATH], { stdio: ['ignore', 'ignore', 'pipe'] });
+function openNativeAppOrFallback(bundle, url, onFallback) {
+  const child = spawn('open', ['-a', bundle], { stdio: ['ignore', 'ignore', 'pipe'] });
   let errOut = '';
   child.stderr.on('data', (d) => {
     errOut += d.toString('utf8');
@@ -541,7 +519,7 @@ function main() {
   const { deck, graph, deckAbsPath, answersPath, imageMap } = loaded;
   const htmlContent = fs
     .readFileSync(HTML_PATH, 'utf8')
-    .replace(/<!-- include (review.css|model.mjs|viewer.mjs) -->/g, (_, file) =>
+    .replace(/<!-- include (review.css|model.mjs|playback.mjs|viewer.mjs) -->/g, (_, file) =>
       fs.readFileSync(path.join(__dirname, file), 'utf8')
     );
   const token = crypto.randomBytes(24).toString('hex');
@@ -589,7 +567,9 @@ function main() {
   let submitted = false;
 
   function publicFrame({ imageKey, ...frame }) {
-    return { ...frame, imageUrl: '/img/' + encodeURIComponent(imageKey) + '?token=' + token };
+    const imageUrl = '/img/' + encodeURIComponent(imageKey) + '?token=' + token;
+    const animationUrl = imageMap.get(imageKey).dims?.animation ? imageUrl + '&play=1' : undefined;
+    return { ...frame, imageUrl, animationUrl };
   }
   const clientDeck = {
     ...deck,
@@ -599,11 +579,11 @@ function main() {
     })),
   };
 
-  // WKWebView is ephemeral and each launch uses a fresh port. Keep device layout
+  // Each launch uses a fresh port. Keep device layout
   // settings outside the deck and the agent's model preferences.
   const configRoot =
     process.platform === 'darwin'
-      ? APP_SUPPORT_DIR
+      ? appSupport
       : path.join(
           process.env.APPDATA || process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),
           'PickDesign'
@@ -699,10 +679,12 @@ function main() {
       }
       const img = imageMap.get(key);
       try {
-        const data = fs.readFileSync(img.absPath);
+        let data = fs.readFileSync(img.absPath);
         if (digest(data) !== img.hash) return sendJson(res, 409, { error: 'Image changed during review.' });
+        const motion = img.dims?.animation && urlObj.searchParams.has('play');
+        if (img.dims?.animation) data = pngResponse(data, img.dims, motion);
         res.writeHead(200, {
-          'Content-Type': img.mimeType,
+          'Content-Type': motion ? 'application/octet-stream' : img.mimeType,
           'Content-Length': data.length,
           'Cache-Control': 'private, max-age=3600',
           'X-Content-Type-Options': 'nosniff',
@@ -717,9 +699,16 @@ function main() {
     }
 
     if (method === 'GET' && pathname === '/api/state') {
-      const answers = deck.questions.map((q) => answersById.get(q.id));
+      // Native clients consume the same legacy branch order and answer upgrades.
+      const native = urlObj.searchParams.has('native');
+      const byId = new Map(clientDeck.questions.map(q => [q.id, q]));
+      const questions = native ? graph.order.map(id => ({
+        ...byId.get(id), section: graph.byId.get(id).section,
+      })) : clientDeck.questions;
+      const answers = questions.map(q => native && !review
+        ? freshAnswer(q, answersById.get(q.id)) : answersById.get(q.id));
       sendJson(res, 200, {
-        deck: clientDeck,
+        deck: { ...clientDeck, questions },
         review,
         layout: loadLayout(),
         answers,
@@ -734,15 +723,17 @@ function main() {
         const body = await readJsonBody(req);
         if (submitted) return sendJson(res, 409, { error: 'Review already submitted.' });
         if (pathname === '/api/layout') {
-          const { sidebar, layout, sync } = body;
+          const { sidebar, layout, sync, autoplay, looping } = body;
           if (
             typeof sidebar !== 'boolean' ||
             typeof sync !== 'boolean' ||
+            (autoplay !== undefined && typeof autoplay !== 'boolean') ||
+            (looping !== undefined && typeof looping !== 'boolean') ||
             !['auto', 'focus', 'split', 'grid'].includes(layout)
           )
             throw new Error('Invalid layout.');
           fs.mkdirSync(path.dirname(layoutPath), { recursive: true, mode: 0o700 });
-          writeJsonAtomic(layoutPath, { sidebar, layout, sync });
+          writeJsonAtomic(layoutPath, { sidebar, layout, sync, autoplay, looping });
         } else {
           saveSnapshot(body, false);
         }
@@ -821,6 +812,12 @@ function main() {
   });
 
   server.listen(opts.port, '127.0.0.1', () => {
+    // Finish any first-run download before advertising a responsive server.
+    // Other formats keep the browser's vector and animation support.
+    const native = !opts.noOpen && !opts.forceBrowser && process.platform === 'darwin' &&
+      [...imageMap.values()].every(img => ['image/png', 'image/jpeg'].includes(img.mimeType));
+    const app = native ? ensureApp() : null;
+    if (app?.reason) console.error(`Using the browser for this review. ${app.reason}`);
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : opts.port;
     const url = `http://127.0.0.1:${actualPort}/?token=${token}`;
@@ -836,9 +833,7 @@ function main() {
     console.error(`URL: ${url}`);
 
     if (!opts.noOpen) {
-      const canUseApp = !opts.forceBrowser && process.platform === 'darwin' && APP_BUNDLE_PATH !== null;
-
-      if (canUseApp) {
+      if (app?.bundle) {
         try {
           sessionFilePath = writeSessionFile({
             id: `${process.pid}-${actualPort}`,
@@ -849,7 +844,7 @@ function main() {
             deckPath: deckAbsPath,
             startedAt: new Date().toISOString(),
           });
-          openNativeAppOrFallback(url, removeSessionFile);
+          openNativeAppOrFallback(app.bundle, url, removeSessionFile);
         } catch (err) {
           console.error(`Warning: could not register app session (${err.message}); falling back to browser.`);
           removeSessionFile();

@@ -1,5 +1,5 @@
 interface:
   display_name: "Rafpot Update"
-  short_description: "Update installed rafpot skills to the latest version"
+  short_description: "Update rafpot skills and the Pick Design Mac app"
 policy:
   allow_implicit_invocation: false

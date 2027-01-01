@@ -166,6 +166,23 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 .viewport:focus-visible { outline-offset: -3px; border-radius: 8px }
 .frame { position: relative; margin: auto; flex: none; box-shadow: 0 0 0 1px #12122818,var(--shadow); border-radius: 4px }
 .frame img { display: block; width: 100%; height: 100%; user-select: none; border-radius: inherit }
+.frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none }
+.frame img:has(+ canvas[data-frame]) { opacity: 0 }
+#playback { width: min(680px, 100% - 24px); height: 40px; flex: none; align-self: center; margin: 0 0 10px;
+  background: var(--bg); border-radius: 12px; box-shadow: 0 0 0 1px var(--line),var(--shadow);
+  padding: 4px; font-size: 12px; font-variant-numeric: tabular-nums }
+.transport { gap: 3px }
+#playback .icon { color: var(--ink) }
+[data-do="motion:play"] { background: var(--primary); color: var(--bg) !important; border-radius: 50% }
+[data-do="motion:play"]:hover:enabled { background: var(--primary); filter: brightness(1.1) }
+[data-do="motion:play"] svg { fill: currentColor; stroke-width: 2.4 }
+[data-do="motion:speed"] { width: 48px; padding-inline: 0 }
+.motion-status { display: block; color: var(--muted); text-align: center; line-height: 32px }
+#frame-count { min-width: 7ch; text-align: center; white-space: nowrap }
+#elapsed { color: var(--muted); margin-inline: 6px; white-space: nowrap }
+#timeline { flex: 1; min-width: 40px; height: 24px; margin-inline: 9px; cursor: pointer; touch-action: none;
+  appearance: none; background: linear-gradient(to right,var(--accent) var(--progress,0%),var(--edge) 0) center / 100% 4px no-repeat }
+#timeline::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; border-radius: 50%; background: var(--accent) }
 .tile.chosen .frame { box-shadow: 0 0 0 2px var(--accent),var(--shadow) }
 .pin, .cursor {
   position: absolute; transform: translate(-50%,-50%); padding: 0; border-radius: 50%; font-size: 11px;
@@ -202,7 +219,7 @@ header { padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 5
 .navigation { margin-left: auto; flex: none }
 .count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); padding-inline: 8px; gap: 4px }
 .count svg { width: 13px; height: 13px }
-body.clean :is(header,#rail,#heading,#options,#actions) { display: none !important }
+body.clean :is(header,#rail,#heading,#options,#actions,#playback) { display: none !important }
 body.clean .alternative { display: none }
 body.clean #canvas { padding: 4px }
 body.clean #main { background: var(--stage) }
@@ -262,6 +279,8 @@ dialog { font: inherit; color: var(--ink); background: var(--bg); border: 1px so
   padding: 18px; border-radius: 16px; width: min(480px,92vw); max-height: 85dvh; box-shadow: var(--shadow) }
 dialog::backdrop { background: #10122266; backdrop-filter: blur(3px) }
 dialog .row + .row { margin-top: 6px }
+dialog .playback-choice { cursor: pointer; padding: 9px 6px; border-radius: 6px }
+dialog .playback-choice:hover { background: var(--hover) }
 dialog h2 { font-size: 17px }
 dialog .section { padding: 0 0 12px; min-height: 40px }
 dialog .menu { display: flex; flex-direction: column; gap: 3px; margin-top: 9px }
@@ -314,6 +333,10 @@ dialog h3 { margin: 16px 0 9px }
   .choicebar button { min-width: auto; flex-shrink: 0; padding-inline: 5px }
 }
 @container (max-width: 520px) {
+  #elapsed { display: none }
+  #playback .icon { width: 27px }
+  #timeline { margin-inline: 4px }
+  .transport { gap: 1px }
   #actions [data-do="approve"] span, #actions .count svg { display: none }
   #options { padding-inline: 8px }
   .preview-controls { gap: 6px; flex-wrap: wrap }
@@ -324,6 +347,11 @@ dialog h3 { margin: 16px 0 9px }
   #actions :is(a,button):not(.count,[data-do="next"],[data-do="after"]) { padding-inline: 0; width: 30px }
   #actions small { display: none }
   #actions .count, #actions [data-do="next"] { padding-inline: 4px }
+}
+@container (max-width: 365px) {
+  #frame-count { display: none }
+  #playback .icon { width: 24px }
+  [data-do="motion:speed"] { width: 38px }
 }
 @media (prefers-reduced-motion: no-preference) {
   #notes { transition: width .25s cubic-bezier(.22,.75,.2,1), opacity .18s ease-out, visibility 0s }

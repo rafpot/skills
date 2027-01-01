@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { freshAnswer, routes } from './model.mjs';
 import { testRounds } from './test-rounds.mjs';
+import { animationFixture } from './test-animation.mjs';
+import { testInstall } from './test-install.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -64,6 +66,7 @@ async function runTests() {
   const answersPath = path.join(tmpExample, 'deck.answers.json');
 
   try {
+    testInstall(tmpDir);
     // 1. Start server on demo deck, check HTML, state, image, and security refusals
     console.log('1. Testing page load, state, images, and security checks...');
     const s1 = await startServer(deckPath);
@@ -369,6 +372,13 @@ async function runTests() {
       navigation.flagged = true;
       const layout = { sidebar: false, layout: 'split', sync: true };
       assert.equal((await send(session, 'layout', layout)).status, 200);
+      assert.deepEqual((await getState(session)).layout, layout);
+      layout.autoplay = false;
+      layout.looping = true;
+      assert.equal((await send(session, 'layout', layout)).status, 200);
+      for (const name of ['autoplay', 'looping']) {
+        assert.equal((await send(session, 'layout', { ...layout, [name]: 'false' })).status, 400);
+      }
       assert.equal((await send(session, 'progress', snapshot)).status, 200);
       session.child.kill();
       await session.exitPromise;
@@ -474,6 +484,11 @@ async function runTests() {
 
     console.log('9. Testing submitted rounds, image identity, scoped history and deliberate undo...');
     await testRounds(startServer, tmpExample);
+    animationFixture(tmpExample);
+    if (process.argv.includes('--mac')) {
+      const { testMac } = await import('./test-mac.mjs');
+      await testMac(startServer, tmpExample);
+    }
     if (process.argv.includes('--ui')) {
       const { testViewer } = await import('./test-viewer.mjs');
       await testViewer(startServer, tmpExample);

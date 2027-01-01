@@ -36,7 +36,9 @@ Pick Design records image fingerprints in new answers files. Older submissions r
 
 ## Controls
 
-Use **Tab** and **Shift Tab** to focus controls and **Enter** or **Space** to activate them. The viewer leaves text editing and selection keys alone. Press **?** for the shortcut list.
+**Send a review entirely by keyboard.** Press **R** to open the summary. Choose **1** to approve, **2** to request revisions or **3** for feedback only. Press **⌘ Enter** or **Ctrl Enter** to send. If you choose approval, resolve flags, rejected alternatives and missing picks first. Use **U** only if you want to include unseen screens in your approval. The Mac summary also has **J** for the first blocker and **I** for the first unseen screen.
+
+Press **?** for shortcuts. In the Mac app, **⌘ K** opens a searchable list of available actions. Type part of a name, navigate with **↑ ↓** and press **Return**. Use it while typing a note to change scope, or to find a pin, edit a comment or remove feedback. **⌘ Shift X** toggles a change request and **⌘ Esc** discards a draft. In the browser, use **Tab**, **Shift Tab**, **Enter** and **Space** to reach and activate controls.
 
 **Next** moves down one visible sidebar row and **Back** moves up one. Section headings group related screens. Click the counter to jump anywhere in the full flow. The last visible screen leads to the summary, where **Unseen** and **Needs attention** jump to the first screen in each group. Older decks keep their original sidebar order and saved feedback automatically.
 
@@ -55,6 +57,8 @@ Use **Tab** and **Shift Tab** to focus controls and **Enter** or **Space** to ac
 | A | Select or deselect the active alternative. On a single design, approve or undo approval |
 | X | Request changes to one screen, or reject all alternatives in a comparison |
 | V | Cycle focus, side by side and grid. The layout menu also offers automatic sizing |
+| B / O | Show all alternatives / open the active Paper link |
+| I / Shift I | Focus the next or previous pane for zooming and panning, including the original in Compare |
 | Space | Enter or leave distraction-free view |
 | + / − / 0 | Zoom in, zoom out or fit the design |
 | F / Z | Fit width or see the original Paper dimensions |
@@ -66,6 +70,21 @@ Use **Tab** and **Shift Tab** to focus controls and **Enter** or **Space** to ac
 | R | Open the summary and choose a review outcome |
 | ⌘ Enter or Ctrl Enter | Save a draft or send the selected outcome from the summary |
 
+### Animated comparisons
+
+Use the existing `image` and `scale` fields with an animated PNG (`.png` or `.apng`). Originals and alternatives share a timeline. They start automatically and loop together when the longest animation ends. Drag in either direction to pause and inspect a frame. Static screens have no playback bar.
+
+Open **Playback options** beside the speed button to change either setting. **Autoplay on open** starts each new animated screen. It defaults to off when Reduce Motion is enabled. **Loop** repeats playback until you pause. Switch it off to stop on the last frame. Both viewers remember your choices on this device. The speed button cycles through 1×, 2×, 4×, ¼× and ½×.
+
+| Keys | Action |
+|---|---|
+| K / Shift K | Pause or resume / replay |
+| Shift A / Shift L | Toggle autoplay on open / loop playback |
+| { / } | Step one frame backward or forward |
+| S | Cycle playback speeds |
+| ← / → with the browser timeline focused | Step one frame backward or forward |
+| Home / End | First or last frame. Focus the timeline first in the browser |
+
 **Every submitted note and pin gets addressed, even if you approve.** The optional **Request a change** checkbox highlights an explicit edit in the summary. You never need to retag an older comment. Use the menu above the text to choose what the note applies to. Press **N** in the summary for feedback on the whole flow.
 
 Select a saved pin to read its note. **Edit** lets you change the wording or toggle the request. Select a note’s number to find its pin on the design. The panel follows your system’s Reduce Motion setting.
@@ -74,19 +93,24 @@ Viewing a step never approves it. The summary lets you approve, ask to see revis
 
 Approval keeps your design choices settled. The agent answers questions and makes straightforward edits without another round. New choices, interactions and flows come back to Pick Design. For example, “I need to see how this is edited” on an approved screen gets you the editing flow. Design approval alone doesn't authorize production work.
 
-## Optional Mac app (`Pick Design.app`)
+## Pick Design for Mac
 
-On macOS 13 or later, the optional app opens reviews in a native window. After the [global skills install](../../README.md#install), run this once from any directory.
+On **Apple Silicon with macOS 15 or later**, `/rafpot-update` installs the app alongside the skill update. If your plugin manager or skills.sh updates the files directly, the next review containing only PNG, APNG or JPEG images checks for the app and updates it automatically. You need Node.js 22 or later. You don't need Xcode, Blood or administrator access.
 
-```bash
-bash "$HOME/.agents/skills/pick-design/app/build.sh"
-```
+The installer downloads the version pinned in `app/release.json` from GitHub Releases only when needed. It checks the archive's SHA-256 digest, app identity, build number and code signature before replacing `~/Library/Application Support/PickDesign/Pick Design.app`. It leaves newer versions alone. The app is ad-hoc signed and unnotarized. If the download fails or macOS blocks launch, the browser viewer remains available.
 
-For a plugin or project install, run `bash app/build.sh` inside the installed `pick-design` folder. Apple’s Command Line Tools are enough. If missing, run `xcode-select --install` and finish the installer before building.
+- **Open reviews** keep running. If an older version is open, new reviews use the browser until you quit the old app. The next native review retries automatically. Saved answers, linked approvals and layout settings stay in place.
+- **Browser only** is available with `--browser` for one review or `PICK_DESIGN_BROWSER=1` for all reviews and updates. `--no-open` serves a review without installing or opening an app.
+- **Check the installation** from the skill folder with `node app/install.mjs --check`. Run `node app/install.mjs` to retry without launching the app.
+- **Custom installs** can set `PICK_DESIGN_APP_DIR` to change the install folder or `PICK_DESIGN_APP` to use a specific app bundle and manage updates themselves. No login item or background service is installed.
 
-The next review opens in the Mac app automatically. If you skip this step, reviews open in your browser. If you already have the app, updating the skill gives you the new viewer without rebuilding.
+### Developer builds
 
-The build script creates and ad-hoc signs `~/Library/Application Support/PickDesign/Pick Design.app`. That folder sits outside the skill, so updating the skill doesn't remove the app. Nothing is installed into `/Applications` or login items. Set `PICK_DESIGN_APP_DIR` to build somewhere else, or `PICK_DESIGN_APP` to point `review.mjs` at a specific app bundle.
+The native app uses [Blood](https://github.com/anomalyco/blood) for decisions, keyboard commands, navigation, approval checks and timing. SwiftUI and AppKit draw the controls, ImageIO decodes the images and Core Animation displays them. Both viewers use the same local Node server.
+
+To compile from source, install Apple’s Command Line Tools and run `bash app/build.sh`. The build uses Blood 0.0.26 from your PATH or `BLOOD_BIN`, or downloads and verifies the compiler into `~/Library/Caches/PickDesign/`. To use an updated server for an existing review, wait for **Saved**, stop its prior server and rerun the same command without `--fresh`.
+
+### Working with Mac windows
 
 - **Multiple reviews:** two or more threads can have reviews open at once. Each gets its own window titled with the deck's title, and the Dock icon shows how many reviews are waiting.
 - **Closing without submitting:** `review.mjs` keeps running and keeps the saved answers. Clicking the Dock icon reopens a window for every review still waiting.
@@ -97,4 +121,4 @@ The build script creates and ad-hoc signs `~/Library/Application Support/PickDes
 
 [SKILL.md](SKILL.md) describes the deck format, revision handoff and outcome rules. The two example decks share the images in `example/shots/`. The demo sources are in `example/source/`. Run `scripts/render-example-shots.sh` from the repository root to regenerate them.
 
-Run `node test.mjs` for the server and model checks. With Playwright and its Chromium and WebKit browsers available, `node test.mjs --ui` adds keyboard, navigation, feedback and motion checks. The [original comparison walkthrough](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0) shows the earlier interface.
+Run `node test.mjs` for the server and model checks. With Playwright and its Chromium and WebKit browsers available, `node test.mjs --ui` adds headless keyboard, navigation, feedback and motion checks. On a Mac with the app installed, `node test.mjs --mac` sends AppKit keyboard events to an isolated test process. It renders snapshots in memory without showing a window, adding a Dock icon or taking focus. Set `PICK_DESIGN_APP` to test another build. Run `blood test` from `app/engine` for the engine tests. The [original comparison walkthrough](https://player.mediadelivery.net/play/826626/58250e49-9ee2-4f0b-bfe0-0928e25a1ec0) shows the earlier interface.

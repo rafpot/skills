@@ -15,10 +15,13 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkNativeRelease } from './package-pick-design.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
 const fail = (msg) => errors.push(msg);
+
+try { checkNativeRelease(); } catch (err) { fail(err.message); }
 
 // Strings that must never be published. Case-insensitive. This file is exempt from its own scan.
 const LEAKS = ['/Users/', 'rafal', 'grizhlie', 'antaramations', 'adiepascual', 'adie pascual', 'claudeAgent_pooled', 'gmail.com'];

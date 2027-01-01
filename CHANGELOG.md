@@ -4,6 +4,8 @@ Every release bumps `version` in `.claude-plugin/plugin.json`; plugin installs u
 
 ## Unreleased
 
+## 1.25.0 (2027-01-01)
+
 - New `/review-codebase` maps a whole implementation into review areas, shows a clickable plan, then starts independent panels. It verifies, fixes and retests confirmed issues by default. Use `/review-codebase review only` for findings without project edits.
 - File assignments and reviewer reports are checked separately. The coordinator reports skipped files, missing reports and code changes during the review.
 - `/review-codebase setup` configures area leads and reviewers independently in Rafpot Preferences. Each area starts with Astra 6.3 Extra High leading Opus 5.6 High and Neon High. Existing ticket and research settings stay unchanged.
